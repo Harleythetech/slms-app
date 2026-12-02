@@ -1,5 +1,5 @@
 import { View } from 'react-native';
-import { Slot, usePathname, useRouter } from 'expo-router';
+import { Redirect, Slot, usePathname, useRouter } from 'expo-router';
 import { Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'react-native';
@@ -115,6 +115,7 @@ const PAGE_TITLES: Record<string, string> = {
 function TopHeader() {
   const pathname = usePathname();
   const router = useRouter();
+  const { session } = useAuth();
   const title =
     Object.entries(PAGE_TITLES).find(
       ([key]) => pathname === key || pathname.startsWith(key + '/')
@@ -141,7 +142,7 @@ function TopHeader() {
         </Pressable>
         <Pressable className="h-9 w-9 items-center justify-center rounded-full bg-blue-700 active:opacity-70">
           <Text variant="label" weight="bold" color="white">
-            MS
+            {session?.initials ?? '—'}
           </Text>
         </Pressable>
       </View>
@@ -189,6 +190,11 @@ function BottomTabBar() {
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
 export default function InstructorLayout() {
+  const { session, loaded } = useAuth();
+
+  if (!loaded) return null;
+  if (!session || session.role !== 'instructor') return <Redirect href="/auth/login" />;
+
   return (
     <SafeAreaView className="flex-1 bg-slate-50 dark:bg-slate-950" edges={['top', 'bottom']}>
       <View className="flex-1 lg:flex-row">

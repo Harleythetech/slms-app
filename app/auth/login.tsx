@@ -1,7 +1,14 @@
 import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Link, useRouter } from 'expo-router';
-import { Pressable, ScrollView, View, Image, useWindowDimensions } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  View,
+  Image,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text, TextInput } from '@/components/ui/Text';
 import { GoogleLogo } from '@/components/ui/GoogleLogo';
@@ -12,19 +19,27 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, configured } = useAuth();
   const { width } = useWindowDimensions();
   const isDesktop = width >= 1024;
 
-  function handleLogin() {
+  async function handleLogin() {
     setError('');
-    const user = login(email, password);
-    if (!user) {
-      setError('Invalid email or password. Try the demo accounts below.');
-      return;
+    setSubmitting(true);
+    try {
+      const user = await login(email, password);
+      router.replace(user.homePath as any);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : 'Invalid email or password. Try the demo accounts below.'
+      );
+    } finally {
+      setSubmitting(false);
     }
-    router.replace(user.homePath as any);
   }
 
   return (
@@ -158,19 +173,46 @@ export default function Login() {
                 </View>
               </View>
 
+              {!configured ? (
+                <View className="gap-1 rounded-xl bg-amber-50 px-4 py-3 dark:bg-amber-900/20">
+                  <View className="flex-row items-center gap-2">
+                    <Ionicons name="warning-outline" size={16} color="#d97706" />
+                    <Text className="text-sm font-semibold text-amber-700 dark:text-amber-400">
+                      Supabase is not configured
+                    </Text>
+                  </View>
+                  <Text className="text-xs text-amber-700 dark:text-amber-400">
+                    Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to .env, then
+                    restart Expo. See README.md.
+                  </Text>
+                </View>
+              ) : null}
+
               {error ? (
                 <View className="flex-row items-center gap-2 rounded-xl bg-red-50 px-4 py-3 dark:bg-red-900/20">
                   <Ionicons name="alert-circle-outline" size={16} color="#ef4444" />
-                  <Text className="text-sm text-red-600 dark:text-red-400">{error}</Text>
+                  <Text className="flex-1 text-sm text-red-600 dark:text-red-400">{error}</Text>
                 </View>
               ) : null}
 
               <Pressable
                 onPress={handleLogin}
+                disabled={submitting || !configured}
                 accessibilityRole="button"
                 accessibilityLabel="Login"
-                className="mt-2 w-full rounded-xl bg-blue-700 p-4 hover:bg-blue-800 active:scale-[0.99] active:bg-blue-800">
-                <Text className="text-center text-base font-bold text-white">Login</Text>
+                className={`mt-2 w-full rounded-xl p-4 active:scale-[0.99] ${
+                  submitting || !configured
+                    ? 'bg-blue-400 dark:bg-blue-900'
+                    : 'bg-blue-700 hover:bg-blue-800 active:bg-blue-800'
+                }`}>
+                {submitting ? (
+                  <View className="flex-row items-center justify-center gap-2">
+                    <ActivityIndicator color="#fff" size="small" />
+                    <Text className="text-base font-bold text-white">Signing in…</Text>
+                  </View>
+                ) : (
+                  <Text className="text-center text-base font-bold text-white">Login</Text>
+                )}
               </Pressable>
             </View>
 

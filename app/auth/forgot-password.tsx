@@ -1,11 +1,19 @@
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, View, Image, useWindowDimensions } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  View,
+  Image,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 import { Text, TextInput } from '@/components/ui/Text';
 import { StepIndicator } from '@/components/ui/StepIndicator';
+import { requestPasswordReset, updatePassword } from '@/lib/api';
 
 const STEPS = ['Email', 'Verify', 'Reset'];
 
@@ -21,34 +29,20 @@ export default function ForgotPassword() {
   // Step 1
   const [email, setEmail] = useState('');
 
-  // Step 2
-  const [otp, setOtp] = useState(['', '', '', '', '', '']);
-  const otpRefs = useRef<any[]>([]);
-
   // Step 3
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  function handleOtpChange(value: string, index: number) {
-    const next = [...otp];
-    next[index] = value.slice(-1);
-    setOtp(next);
-    if (value && index < 5) otpRefs.current[index + 1]?.focus();
-  }
-
-  function handleOtpKeyPress(e: any, index: number) {
-    if (e.nativeEvent.key === 'Backspace' && !otp[index] && index > 0) {
-      otpRefs.current[index - 1]?.focus();
-    }
-  }
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   const canNext =
     step === 1
       ? email.trim().length > 0
       : step === 2
-        ? otp.every((d) => d.length === 1)
+        ? true
         : password.length >= 8 && password === confirmPassword;
 
   const stepMeta = [
@@ -189,37 +183,30 @@ export default function ForgotPassword() {
               </View>
             )}
 
-            {/* ── STEP 2: OTP ── */}
+            {/* ── STEP 2: Check inbox ── */}
             {step === 2 && (
-              <View className="items-center gap-4">
-                <View
-                  className="flex-row justify-between gap-2"
-                  style={{ maxWidth: 320, width: '100%' }}>
-                  {otp.map((digit, i) => (
-                    <TextInput
-                      key={i}
-                      ref={(r: any) => (otpRefs.current[i] = r)}
-                      value={digit}
-                      onChangeText={(v) => handleOtpChange(v, i)}
-                      onKeyPress={(e) => handleOtpKeyPress(e, i)}
-                      keyboardType="number-pad"
-                      maxLength={1}
-                      className={`rounded-xl border text-center text-xl font-bold ${
-                        digit ? 'border-blue-700' : 'border-slate-200 dark:border-slate-700'
-                      }`}
-                      style={{
-                        width: 44,
-                        height: 52,
-                        backgroundColor: dark ? '#1e293b' : '#f8fafc',
-                        color: dark ? '#f1f5f9' : '#0f172a',
-                      }}
-                      placeholderTextColor={dark ? '#475569' : '#94a3b8'}
-                    />
-                  ))}
+              <View className="items-center gap-4 rounded-xl bg-slate-50 p-6 dark:bg-slate-800">
+                <View className="h-14 w-14 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/40">
+                  <Ionicons name="mail-open-outline" size={28} color="#1d4ed8" />
                 </View>
-                <Pressable onPress={() => {}} className="items-center">
-                  <Text className="text-sm font-semibold text-blue-700 dark:text-blue-500">
-                    Didn&apos;t receive a code? Resend
+                <Text variant="label" weight="semibold" className="text-center">
+                  Open the reset link we sent to {email}
+                </Text>
+                <Text variant="caption" color="muted" className="text-center">
+                  The link signs you in temporarily so you can choose a new password. Once you
+                  have opened it, come back to this screen and continue.
+                </Text>
+                <Pressable
+                  onPress={async () => {
+                    setError('');
+                    try {
+                      await requestPasswordReset(email);
+                    } catch (cause) {
+                      setError(cause instanceof Error ? cause.message : 'Could not resend email');
+                    }
+                  }}>
+                  <Text variant="caption" weight="semibold" color="accent">
+                    Didn&apos;t receive it? Resend email
                   </Text>
                 </Pressable>
               </View>
@@ -326,23 +313,58 @@ export default function ForgotPassword() {
               </View>
             )}
 
+            {error ? (
+              <View className="flex-row items-center gap-2 rounded-xl bg-red-50 px-4 py-3 dark:bg-red-900/20">
+                <Ionicons name="alert-circle-outline" size={16} color="#ef4444" />
+                <Text className="flex-1 text-sm text-red-600 dark:text-red-400">{error}</Text>
+              </View>
+            ) : null}
+
             {/* CTA */}
             <Pressable
-              onPress={() => {
-                if (step < STEPS.length) setStep(step + 1);
-                else router.replace('/auth/login' as any);
+              onPress={async () => {
+                setError('');
+                setSubmitting(true);
+                try {
+                  if (step === 1) {
+                    await requestPasswordReset(email);
+                    setStep(2);
+                  } else if (step === 2) {
+                    setStep(3);
+                  } else {
+                    await updatePassword(password);
+                    router.replace('/auth/login' as any);
+                  }
+                } catch (cause) {
+                  setError(
+                    cause instanceof Error ? cause.message : 'Something went wrong. Try again.'
+                  );
+                } finally {
+                  setSubmitting(false);
+                }
               }}
-              disabled={!canNext}
+              disabled={!canNext || submitting}
               accessibilityRole="button"
-              className={`w-full rounded-xl p-4 ${canNext ? 'bg-blue-700 active:bg-blue-800' : 'bg-slate-200 dark:bg-slate-700'}`}>
-              <Text
-                className={`text-center text-base font-bold ${canNext ? 'text-white' : 'text-slate-400 dark:text-slate-500'}`}>
-                {step === 1
-                  ? 'Send Verification Code'
-                  : step === 2
-                    ? 'Verify Code'
-                    : 'Reset Password'}
-              </Text>
+              className={`w-full rounded-xl p-4 ${
+                canNext && !submitting
+                  ? 'bg-blue-700 active:bg-blue-800'
+                  : 'bg-slate-200 dark:bg-slate-700'
+              }`}>
+              {submitting ? (
+                <View className="flex-row items-center justify-center gap-2">
+                  <ActivityIndicator size="small" color="#fff" />
+                  <Text className="text-base font-bold text-white">Please wait…</Text>
+                </View>
+              ) : (
+                <Text
+                  className={`text-center text-base font-bold ${canNext ? 'text-white' : 'text-slate-400 dark:text-slate-500'}`}>
+                  {step === 1
+                    ? 'Send Reset Link'
+                    : step === 2
+                      ? 'I opened the link'
+                      : 'Reset Password'}
+                </Text>
+              )}
             </Pressable>
 
             {/* Back to login */}

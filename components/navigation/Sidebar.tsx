@@ -102,8 +102,8 @@ export function Sidebar() {
           );
         })()}
         <Pressable
-          onPress={() => {
-            logout();
+          onPress={async () => {
+            await logout();
             router.replace('/auth/login' as any);
           }}
           className="flex-row items-center gap-3 rounded-xl px-3 py-3 hover:bg-slate-100 active:opacity-80 dark:hover:bg-slate-800/60">

@@ -1,7 +1,8 @@
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   View,
@@ -9,10 +10,15 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Text, TextInput } from '@/components/ui/Text';
+import { Text } from '@/components/ui/Text';
 import { FormField } from '@/components/ui/FormField';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { StepIndicator } from '@/components/ui/StepIndicator';
+import {
+  registerExistingStudent,
+  verifyStudentRecord,
+  type StudentDirectoryRecord,
+} from '@/lib/api';
 
 const STEPS = ['Verification', 'OTP', 'Set Password'];
 
@@ -25,10 +31,10 @@ export default function ExistingStudent() {
   // Step 1
   const [studentId, setStudentId] = useState('');
   const [email, setEmail] = useState('');
-
-  // Step 2
-  const [otp, setOtp] = useState(['', '', '', '', '', '']);
-  const otpRefs = useRef<any[]>([]);
+  const [record, setRecord] = useState<StudentDirectoryRecord | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   // Step 3
   const [showPassword, setShowPassword] = useState(false);
@@ -36,24 +42,11 @@ export default function ExistingStudent() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  function handleOtpChange(value: string, index: number) {
-    const next = [...otp];
-    next[index] = value.slice(-1);
-    setOtp(next);
-    if (value && index < 5) otpRefs.current[index + 1]?.focus();
-  }
-
-  function handleOtpKeyPress(e: any, index: number) {
-    if (e.nativeEvent.key === 'Backspace' && !otp[index] && index > 0) {
-      otpRefs.current[index - 1]?.focus();
-    }
-  }
-
   const canNext =
     step === 1
       ? studentId.trim().length > 0 && email.trim().length > 0
       : step === 2
-        ? otp.every((d) => d.length === 1)
+        ? true
         : password.length >= 8 && password === confirmPassword;
 
   const formContent = (
@@ -95,31 +88,30 @@ export default function ExistingStudent() {
         {step === 2 && (
           <>
             <SectionHeader
-              title="Enter verification code"
-              subtitle={`We sent a 6-digit code to ${email}. Enter it below.`}
+              title="Record found"
+              subtitle="Confirm that this is your enrollment record before creating a password."
             />
-            <View className="gap-6 items-center">
-              <View className="flex-row justify-between gap-2" style={{ maxWidth: 320, width: "100%" }}>
-                {otp.map((digit, i) => (
-                  <TextInput
-                    key={i}
-                    ref={(r: any) => (otpRefs.current[i] = r)}
-                    value={digit}
-                    onChangeText={(v) => handleOtpChange(v, i)}
-                    onKeyPress={(e) => handleOtpKeyPress(e, i)}
-                    keyboardType="number-pad"
-                    maxLength={1}
-                    style={{ width: 44, height: 52 }} className={`rounded-xl border text-center text-xl font-bold text-black dark:text-white ${digit ? 'border-blue-700' : 'border-slate-200 dark:border-slate-700'}`}
-                    placeholderTextColor="#475569"
-                  />
-                ))}
-              </View>
-              <Pressable onPress={() => {}} className="items-center">
-                <Text className="text-sm font-semibold text-blue-700 dark:text-blue-500">
-                  Didn&apos;t receive a code? Resend
-                </Text>
-              </Pressable>
+            <View className="gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800">
+              {[
+                { label: 'Full name', value: record?.full_name ?? '—' },
+                { label: 'Student number', value: record?.student_no ?? studentId },
+                { label: 'Program', value: record?.program ?? '—' },
+                { label: 'Year / Section', value: `${record?.year_level ?? '—'} · ${record?.section ?? '—'}` },
+                { label: 'Email', value: email },
+              ].map((item) => (
+                <View key={item.label} className="flex-row justify-between gap-4">
+                  <Text variant="caption" color="muted">
+                    {item.label}
+                  </Text>
+                  <Text variant="label" weight="semibold" className="flex-1 text-right" numberOfLines={1}>
+                    {item.value}
+                  </Text>
+                </View>
+              ))}
             </View>
+            <Text variant="caption" color="muted">
+              If this is not you, go back and check your student number and email.
+            </Text>
           </>
         )}
 
@@ -179,18 +171,93 @@ export default function ExistingStudent() {
         )}
       </View>
 
+      {error ? (
+        <View className="flex-row items-center gap-2 rounded-xl bg-red-50 px-4 py-3 dark:bg-red-900/20">
+          <Ionicons name="alert-circle-outline" size={16} color="#ef4444" />
+          <Text className="flex-1 text-sm text-red-600 dark:text-red-400">{error}</Text>
+        </View>
+      ) : null}
+
+      {notice ? (
+        <View className="gap-1 rounded-xl bg-green-50 px-4 py-3 dark:bg-green-900/20">
+          <Text className="text-sm font-semibold text-green-700 dark:text-green-400">{notice}</Text>
+          <Text className="text-xs text-green-700 dark:text-green-400">
+            You can sign in once an administrator approves the account.
+          </Text>
+        </View>
+      ) : null}
+
       {/* Actions */}
       <Pressable
-        onPress={() => {
-          if (step < STEPS.length) setStep(step + 1);
-          else router.replace('/auth/login');
+        onPress={async () => {
+          setError('');
+          if (step < STEPS.length) {
+            setSubmitting(true);
+            try {
+              if (step === 1) {
+                const found = await verifyStudentRecord(studentId, email);
+                if (!found) {
+                  setError(
+                    'No unclaimed student record matches that student number and email. Check both fields or register as a new applicant.'
+                  );
+                  return;
+                }
+                setRecord(found);
+                setEmail(found.email);
+              }
+              setStep(step + 1);
+            } catch (cause) {
+              setError(cause instanceof Error ? cause.message : 'Verification failed');
+            } finally {
+              setSubmitting(false);
+            }
+            return;
+          }
+
+          if (!record) {
+            setError('Verify your student record again before creating the account.');
+            return;
+          }
+
+          setSubmitting(true);
+          try {
+            const result = await registerExistingStudent({
+              studentNo: record.student_no,
+              email: record.email,
+              password,
+              fullName: record.full_name,
+              program: record.program,
+              yearLevel: record.year_level,
+              section: record.section,
+            });
+            setNotice(
+              result.needsEmailConfirmation
+                ? 'Account created. Check your email to confirm your address.'
+                : 'Account created successfully.'
+            );
+            setTimeout(() => router.replace('/auth/login'), 1800);
+          } catch (cause) {
+            setError(cause instanceof Error ? cause.message : 'Registration failed');
+          } finally {
+            setSubmitting(false);
+          }
         }}
-        disabled={!canNext}
+        disabled={!canNext || submitting}
         accessibilityRole="button"
-        className={`w-full rounded-xl p-4 ${canNext ? 'bg-blue-700 active:bg-blue-800' : 'bg-slate-200 dark:bg-slate-700'}`}>
-        <Text className={`text-center text-base font-bold ${canNext ? 'text-white' : 'text-slate-400 dark:text-slate-500'}`}>
-          {step === STEPS.length ? 'Complete Registration' : 'Continue'}
-        </Text>
+        className={`w-full rounded-xl p-4 ${
+          canNext && !submitting ? 'bg-blue-700 active:bg-blue-800' : 'bg-slate-200 dark:bg-slate-700'
+        }`}>
+        {submitting ? (
+          <View className="flex-row items-center justify-center gap-2">
+            <ActivityIndicator size="small" color="#fff" />
+            <Text className="text-base font-bold text-white">Please wait…</Text>
+          </View>
+        ) : (
+          <Text
+            className={`text-center text-base font-bold ${canNext ? 'text-white' : 'text-slate-400 dark:text-slate-500'}`}>
+            {step === STEPS.length ? 'Complete Registration' : 'Continue'}
+          </Text>
+        )}
       </Pressable>
     </View>
   );

@@ -1,378 +1,393 @@
-import { ScrollView, View, Pressable } from 'react-native';
+import { useMemo, useState } from 'react';
+import { ScrollView, View, Pressable, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Text } from '@/components/ui/Text';
+
+import { Text, TextInput } from '@/components/ui/Text';
 import { Card } from '@/components/ui/card';
+import { EmptyState, ErrorState, LoadingState } from '@/components/ui/QueryState';
+import { ModalSheet } from '@/components/ui/ModalSheet';
+import { FormField } from '@/components/ui/FormField';
+import { useAuth } from '@/components/context/AuthContext';
+import { getAdminUsers, getInvitations, inviteUser, setUserStatus } from '@/lib/api';
+import { formatDate, timeAgo, titleCase } from '@/lib/grade';
+import { useAsync } from '@/hooks/useAsync';
+import type { Invitation, Profile, Role, UserStatus } from '@/lib/types';
 
-// ─── Mock Data ────────────────────────────────────────────────────────────────
+const STATUS_STYLES: Record<UserStatus, string> = {
+  active: 'bg-green-100 dark:bg-green-900/40',
+  pending: 'bg-amber-100 dark:bg-amber-900/40',
+  suspended: 'bg-red-100 dark:bg-red-900/40',
+};
 
-const USERS = [
-  {
-    name: 'Juan Dela Cruz',
-    id: '2024-00001',
-    email: 'juan.delacruz@iscp.edu.ph',
-    role: 'Student',
-    program: 'BSIT',
-    status: 'Active',
-    joined: 'Oct 20, 2024',
-  },
-  {
-    name: 'Maria Santos',
-    id: 'FAC-002',
-    email: 'maria.santos@iscp.edu.ph',
-    role: 'Instructor',
-    program: 'IT Dept.',
-    status: 'Active',
-    joined: 'Aug 15, 2024',
-  },
-  {
-    name: 'Pedro Reyes',
-    id: '2024-00002',
-    email: 'pedro.reyes@iscp.edu.ph',
-    role: 'Student',
-    program: 'BSCS',
-    status: 'Pending',
-    joined: 'Oct 25, 2024',
-  },
-  {
-    name: 'Ana Lim',
-    id: '2024-00003',
-    email: 'ana.lim@iscp.edu.ph',
-    role: 'Student',
-    program: 'BSIT',
-    status: 'Active',
-    joined: 'Oct 22, 2024',
-  },
-  {
-    name: 'Carlos Mendoza',
-    id: 'FAC-003',
-    email: 'carlos.mendoza@iscp.edu.ph',
-    role: 'Instructor',
-    program: 'CS Dept.',
-    status: 'Suspended',
-    joined: 'Sep 01, 2024',
-  },
-  {
-    name: 'Liza Garcia',
-    id: '2024-00004',
-    email: 'liza.garcia@iscp.edu.ph',
-    role: 'Student',
-    program: 'BSENT',
-    status: 'Active',
-    joined: 'Oct 24, 2024',
-  },
-  {
-    name: 'Ramon Flores',
-    id: 'FAC-004',
-    email: 'ramon.flores@iscp.edu.ph',
-    role: 'Instructor',
-    program: 'Math Dept.',
-    status: 'Active',
-    joined: 'Aug 10, 2024',
-  },
-  {
-    name: 'Sophia Cruz',
-    id: '2024-00005',
-    email: 'sophia.cruz@iscp.edu.ph',
-    role: 'Student',
-    program: 'BSIT',
-    status: 'Active',
-    joined: 'Oct 23, 2024',
-  },
+const STATUS_TEXT: Record<UserStatus, string> = {
+  active: 'text-green-700 dark:text-green-400',
+  pending: 'text-amber-700 dark:text-amber-400',
+  suspended: 'text-red-600 dark:text-red-400',
+};
+
+const ROLE_STYLES: Record<Role, string> = {
+  student: 'bg-blue-100 dark:bg-blue-900/40',
+  instructor: 'bg-purple-100 dark:bg-purple-900/40',
+  admin: 'bg-slate-200 dark:bg-slate-700',
+};
+
+const ROLE_TEXT: Record<Role, string> = {
+  student: 'text-blue-700 dark:text-blue-400',
+  instructor: 'text-purple-700 dark:text-purple-400',
+  admin: 'text-slate-600 dark:text-slate-300',
+};
+
+const FILTERS: Array<{ id: 'all' | Role | 'pending' | 'suspended'; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'student', label: 'Students' },
+  { id: 'instructor', label: 'Instructors' },
+  { id: 'pending', label: 'Pending' },
+  { id: 'suspended', label: 'Suspended' },
 ];
 
-// ─── Sub-components ───────────────────────────────────────────────────────────
-
-function StatusBadge({ status }: { status: string }) {
-  const styles: Record<string, { bg: string; text: string }> = {
-    Active: { bg: 'bg-green-100 dark:bg-green-900/40', text: 'text-green-700 dark:text-green-400' },
-    Pending: {
-      bg: 'bg-amber-100 dark:bg-amber-900/40',
-      text: 'text-amber-700 dark:text-amber-400',
-    },
-    Suspended: { bg: 'bg-red-100 dark:bg-red-900/40', text: 'text-red-600 dark:text-red-400' },
-  };
-  const s = styles[status] ?? styles.Active;
+function Stat({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
-    <View className={`rounded-full px-2 py-0.5 ${s.bg}`}>
-      <Text variant="caption" weight="semibold" className={s.text}>
-        {status}
-      </Text>
-    </View>
+    <Card size="quarter" tone={accent ? 'accent' : 'default'}>
+      <View style={{ minHeight: 80 }} className="justify-center gap-0.5">
+        <Text variant="label" color="muted">{label}</Text>
+        <Text variant="heading" weight="bold" className={accent ? 'text-blue-700 dark:text-blue-400' : ''}>
+          {value}
+        </Text>
+      </View>
+    </Card>
   );
 }
-
-function RoleBadge({ role }: { role: string }) {
-  const styles: Record<string, { bg: string; text: string }> = {
-    Student: { bg: 'bg-blue-100 dark:bg-blue-900/40', text: 'text-blue-700 dark:text-blue-400' },
-    Instructor: {
-      bg: 'bg-purple-100 dark:bg-purple-900/40',
-      text: 'text-purple-700 dark:text-purple-400',
-    },
-  };
-  const s = styles[role] ?? styles.Student;
-  return (
-    <View className={`rounded-full px-2 py-0.5 ${s.bg}`}>
-      <Text variant="caption" weight="semibold" className={s.text}>
-        {role}
-      </Text>
-    </View>
-  );
-}
-
-// ─── Users Page ───────────────────────────────────────────────────────────────
 
 export default function UsersPage() {
+  const { session } = useAuth();
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | Role | 'pending' | 'suspended'>('all');
+  const [busyId, setBusyId] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
+
+  const users = useAsync(() => getAdminUsers(), []);
+  const invitations = useAsync(() => getInvitations(), []);
+
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return (users.data ?? []).filter((profile) => {
+      if (filter === 'pending' && profile.status !== 'pending') return false;
+      if (filter === 'suspended' && profile.status !== 'suspended') return false;
+      if ((filter === 'student' || filter === 'instructor' || filter === 'admin') && profile.role !== filter) {
+        return false;
+      }
+      if (!term) return true;
+      return [profile.full_name, profile.email, profile.student_no, profile.program]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(term));
+    });
+  }, [users.data, search, filter]);
+
+  async function changeStatus(profile: Profile, status: UserStatus) {
+    setActionError('');
+    setBusyId(profile.id);
+    try {
+      await setUserStatus(profile.id, status);
+      users.reload();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'Could not update the user');
+    } finally {
+      setBusyId('');
+    }
+  }
+
   return (
     <ScrollView className="flex-1" contentContainerClassName="p-4 gap-4">
-      {/* ── Summary Stats ── */}
-      <View className="lg:hidden">
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          decelerationRate="fast"
-          snapToInterval={212}
-          snapToAlignment="start"
-          contentContainerStyle={{ paddingHorizontal: 4, gap: 12 }}>
-          {[
-            { label: 'Total Users', value: '1,248', icon: 'people-outline' as const, accent: true },
-            { label: 'Students', value: '1,180', icon: 'school-outline' as const },
-            { label: 'Instructors', value: '68', icon: 'person-outline' as const },
-            { label: 'Pending', value: '12', icon: 'alert-circle-outline' as const },
-          ].map((item) => (
-            <View key={item.label} style={{ width: 200 }}>
-              <Card size="full" tone={item.accent ? 'accent' : 'default'}>
-                <View
-                  style={{ minHeight: 80 }}
-                  className="flex-row items-center justify-between gap-3">
-                  <View className="gap-0.5">
-                    <Text variant="label" color="muted">
-                      {item.label}
-                    </Text>
-                    <Text
-                      variant="heading"
-                      weight="bold"
-                      className={item.accent ? 'text-blue-700 dark:text-blue-400' : ''}>
-                      {item.value}
-                    </Text>
-                  </View>
-                  <View
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 12,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                    className={
-                      item.accent
-                        ? 'bg-blue-200 dark:bg-blue-800'
-                        : 'bg-slate-300 dark:bg-slate-700'
-                    }>
-                    <Ionicons
-                      name={item.icon}
-                      size={22}
-                      color={item.accent ? '#1d4ed8' : '#64748b'}
-                    />
-                  </View>
-                </View>
-              </Card>
-            </View>
-          ))}
-        </ScrollView>
-      </View>
-      <View className="hidden lg:-m-1 lg:flex lg:flex-row lg:flex-wrap">
-        <Card size="quarter" tone="accent">
-          <View style={{ minHeight: 80 }} className="flex-row items-center justify-between gap-3">
-            <View className="gap-0.5">
-              <Text variant="label" color="muted">
-                Total Users
-              </Text>
-              <Text variant="heading" weight="bold" className="text-blue-700 dark:text-blue-400">
-                1,248
-              </Text>
-            </View>
-            <View
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 12,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              className="bg-blue-200 dark:bg-blue-800">
-              <Ionicons name="people-outline" size={22} color="#1d4ed8" />
-            </View>
-          </View>
-        </Card>
-        <Card size="quarter">
-          <View style={{ minHeight: 80 }} className="flex-row items-center justify-between gap-3">
-            <View className="gap-0.5">
-              <Text variant="label" color="muted">
-                Students
-              </Text>
-              <Text variant="heading" weight="bold">
-                1,180
-              </Text>
-            </View>
-            <View
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 12,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              className="bg-slate-300 dark:bg-slate-700">
-              <Ionicons name="school-outline" size={22} color="#64748b" />
-            </View>
-          </View>
-        </Card>
-        <Card size="quarter">
-          <View style={{ minHeight: 80 }} className="flex-row items-center justify-between gap-3">
-            <View className="gap-0.5">
-              <Text variant="label" color="muted">
-                Instructors
-              </Text>
-              <Text variant="heading" weight="bold">
-                68
-              </Text>
-            </View>
-            <View
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 12,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              className="bg-slate-300 dark:bg-slate-700">
-              <Ionicons name="person-outline" size={22} color="#64748b" />
-            </View>
-          </View>
-        </Card>
-        <Card size="quarter">
-          <View style={{ minHeight: 80 }} className="flex-row items-center justify-between gap-3">
-            <View className="gap-0.5">
-              <Text variant="label" color="muted">
-                Pending
-              </Text>
-              <Text variant="heading" weight="bold">
-                12
-              </Text>
-            </View>
-            <View
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 12,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              className="bg-slate-300 dark:bg-slate-700">
-              <Ionicons name="alert-circle-outline" size={22} color="#64748b" />
-            </View>
-          </View>
-        </Card>
+      <View className="flex-row flex-wrap">
+        <Stat label="Total Users" value={String(users.data?.length ?? 0)} accent />
+        <Stat label="Students" value={String((users.data ?? []).filter((p) => p.role === 'student').length)} />
+        <Stat label="Instructors" value={String((users.data ?? []).filter((p) => p.role === 'instructor').length)} />
+        <Stat label="Pending" value={String((users.data ?? []).filter((p) => p.status === 'pending').length)} />
       </View>
 
-      {/* ── User Table ── */}
-      <View className="flex-row flex-wrap">
-        <Card size="full">
-          <View className="gap-4">
-            <View className="flex-row items-center justify-between">
-              <Text variant="subheading" weight="semibold">
-                All Users
+      <Card size="full">
+        <View className="gap-4">
+          <View className="gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <View className="gap-0.5">
+              <Text variant="subheading" weight="semibold">All Users</Text>
+              <Text variant="caption" color="muted">
+                Approve new accounts, suspend access, or invite faculty and staff.
               </Text>
-              <View className="flex-row items-center gap-2">
-                <View className="flex-row items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 dark:border-slate-700">
-                  <Ionicons name="search-outline" size={14} color="#94a3b8" />
-                  <Text variant="label" color="muted">
-                    Search users…
-                  </Text>
-                </View>
-                <Pressable className="flex-row items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 active:opacity-80">
-                  <Ionicons name="add" size={14} color="#fff" />
-                  <Text variant="label" weight="semibold" color="white">
-                    Add User
+            </View>
+            <View className="flex-row items-center gap-2">
+              <View className="flex-1 flex-row items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 dark:border-slate-700 lg:w-64">
+                <Ionicons name="search-outline" size={14} color="#94a3b8" />
+                <TextInput
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Search users…"
+                  className="flex-1 bg-transparent p-0 text-sm text-slate-900 dark:text-slate-100"
+                  placeholderTextColor="#94a3b8"
+                />
+              </View>
+              <Pressable
+                onPress={() => setInviteOpen(true)}
+                className="flex-row items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 active:opacity-80">
+                <Ionicons name="add" size={14} color="#fff" />
+                <Text variant="label" weight="semibold" color="white">Invite</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View className="flex-row gap-2">
+              {FILTERS.map((item) => (
+                <Pressable
+                  key={item.id}
+                  onPress={() => setFilter(item.id)}
+                  className={`rounded-full px-3 py-1 ${
+                    filter === item.id
+                      ? 'bg-blue-700'
+                      : 'bg-slate-100 dark:bg-slate-800'
+                  }`}>
+                  <Text
+                    variant="caption"
+                    weight="semibold"
+                    className={filter === item.id ? 'text-white' : 'text-slate-600 dark:text-slate-300'}>
+                    {item.label}
                   </Text>
                 </Pressable>
-              </View>
-            </View>
-
-            {/* Table header */}
-            <View className="flex-row items-center px-1">
-              <View style={{ flex: 1.5 }}>
-                <Text variant="caption" color="muted">
-                  Name
-                </Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text variant="caption" color="muted">
-                  ID
-                </Text>
-              </View>
-              <View style={{ width: 100 }}>
-                <Text variant="caption" color="muted">
-                  Role
-                </Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text variant="caption" color="muted">
-                  Program / Dept
-                </Text>
-              </View>
-              <View style={{ width: 90 }} className="items-end">
-                <Text variant="caption" color="muted">
-                  Status
-                </Text>
-              </View>
-              <View style={{ width: 50 }} className="items-end">
-                <Text variant="caption" color="muted">
-                  {' '}
-                </Text>
-              </View>
-            </View>
-
-            <View className="gap-2">
-              {USERS.map((item, i) => (
-                <View
-                  key={i}
-                  className="flex-row items-center rounded-xl bg-slate-100 px-3 py-3 dark:bg-slate-800">
-                  <View style={{ flex: 1.5 }}>
-                    <Text variant="label" weight="medium" numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    <Text variant="caption" color="muted" numberOfLines={1}>
-                      {item.email}
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text variant="label" color="muted">
-                      {item.id}
-                    </Text>
-                  </View>
-                  <View style={{ width: 100 }}>
-                    <RoleBadge role={item.role} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text variant="label" color="muted" numberOfLines={1}>
-                      {item.program}
-                    </Text>
-                  </View>
-                  <View style={{ width: 90 }} className="items-end">
-                    <StatusBadge status={item.status} />
-                  </View>
-                  <View style={{ width: 50 }} className="items-end">
-                    <Pressable className="h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-200 active:opacity-70 dark:hover:bg-slate-700">
-                      <Ionicons name="ellipsis-vertical" size={14} color="#94a3b8" />
-                    </Pressable>
-                  </View>
-                </View>
               ))}
             </View>
+          </ScrollView>
+
+          {actionError ? (
+            <View className="flex-row items-center gap-2 rounded-xl bg-red-50 px-4 py-3 dark:bg-red-900/20">
+              <Ionicons name="alert-circle-outline" size={16} color="#ef4444" />
+              <Text className="flex-1 text-sm text-red-600 dark:text-red-400">{actionError}</Text>
+            </View>
+          ) : null}
+
+          {users.loading ? (
+            <LoadingState label="Loading users…" />
+          ) : users.error ? (
+            <ErrorState error={users.error} onRetry={users.reload} />
+          ) : rows.length === 0 ? (
+            <EmptyState title="No matching users" icon="people-outline" />
+          ) : (
+            <View className="gap-2">
+              <View className="flex-row items-center px-1">
+                <View style={{ flex: 1.6 }}><Text variant="caption" color="muted">Name</Text></View>
+                <View style={{ width: 96 }}><Text variant="caption" color="muted">Role</Text></View>
+                <View style={{ flex: 1 }}><Text variant="caption" color="muted">Program / Dept</Text></View>
+                <View style={{ width: 88 }} className="items-end">
+                  <Text variant="caption" color="muted">Status</Text>
+                </View>
+                <View style={{ width: 116 }} className="items-end">
+                  <Text variant="caption" color="muted">Action</Text>
+                </View>
+              </View>
+
+              {rows.map((profile) => {
+                const busy = busyId === profile.id;
+                return (
+                  <View
+                    key={profile.id}
+                    className="flex-row items-center rounded-xl bg-slate-100 px-3 py-3 dark:bg-slate-800">
+                    <View style={{ flex: 1.6 }}>
+                      <Text variant="label" weight="medium" numberOfLines={1}>{profile.full_name}</Text>
+                      <Text variant="caption" color="muted" numberOfLines={1}>{profile.email}</Text>
+                    </View>
+                    <View style={{ width: 96 }}>
+                      <View className={`self-start rounded-full px-2 py-0.5 ${ROLE_STYLES[profile.role]}`}>
+                        <Text variant="caption" weight="semibold" className={ROLE_TEXT[profile.role]}>
+                          {titleCase(profile.role)}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text variant="label" color="muted" numberOfLines={1}>
+                        {profile.program ?? profile.department ?? profile.student_no ?? '—'}
+                      </Text>
+                      <Text variant="caption" color="muted">
+                        {profile.student_no ? `Joined ${formatDate(profile.created_at)}` : `Added ${timeAgo(profile.created_at)}`}
+                      </Text>
+                    </View>
+                    <View style={{ width: 88 }} className="items-end">
+                      <View className={`rounded-full px-2 py-0.5 ${STATUS_STYLES[profile.status]}`}>
+                        <Text variant="caption" weight="semibold" className={STATUS_TEXT[profile.status]}>
+                          {titleCase(profile.status)}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={{ width: 116 }} className="items-end">
+                      {busy ? (
+                        <ActivityIndicator size="small" color="#1d4ed8" />
+                      ) : profile.status === 'pending' ? (
+                        <Pressable
+                          onPress={() => changeStatus(profile, 'active')}
+                          className="rounded-lg bg-green-600 px-2.5 py-1 active:opacity-80">
+                          <Text variant="caption" weight="semibold" color="white">Approve</Text>
+                        </Pressable>
+                      ) : profile.status === 'active' ? (
+                        <Pressable
+                          onPress={() => changeStatus(profile, 'suspended')}
+                          className="rounded-lg bg-red-100 px-2.5 py-1 active:opacity-80 dark:bg-red-900/40">
+                          <Text variant="caption" weight="semibold" className="text-red-600 dark:text-red-400">
+                            Suspend
+                          </Text>
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          onPress={() => changeStatus(profile, 'active')}
+                          className="rounded-lg bg-green-100 px-2.5 py-1 active:opacity-80 dark:bg-green-900/40">
+                          <Text variant="caption" weight="semibold" className="text-green-700 dark:text-green-400">
+                            Reactivate
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      </Card>
+
+      <Card size="full">
+        <View className="gap-3">
+          <View className="flex-row items-center justify-between">
+            <Text variant="subheading" weight="semibold">Invitations</Text>
+            <Text variant="caption" color="muted">{invitations.data?.length ?? 0} total</Text>
           </View>
-        </Card>
-      </View>
+          {invitations.loading ? (
+            <LoadingState label="Loading invitations…" />
+          ) : invitations.error ? (
+            <ErrorState error={invitations.error} onRetry={invitations.reload} />
+          ) : (invitations.data ?? []).length === 0 ? (
+            <EmptyState
+              title="No invitations yet"
+              description="Invite an instructor or staff member to let them sign up."
+              icon="mail-outline"
+            />
+          ) : (
+            (invitations.data ?? []).map((invite: Invitation) => (
+              <View key={invite.id} className="flex-row items-center rounded-xl bg-slate-100 px-3 py-2.5 dark:bg-slate-800">
+                <Ionicons name="mail-outline" size={16} color="#94a3b8" />
+                <View style={{ flex: 1 }} className="ml-2">
+                  <Text variant="label" weight="medium" numberOfLines={1}>{invite.email}</Text>
+                  <Text variant="caption" color="muted">
+                    {titleCase(invite.role)} · invited {timeAgo(invite.created_at)}
+                  </Text>
+                </View>
+                <View className="rounded-full bg-blue-100 px-2 py-0.5 dark:bg-blue-900/40">
+                  <Text variant="caption" weight="semibold" className="text-blue-700 dark:text-blue-400">
+                    {titleCase(invite.status)}
+                  </Text>
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+      </Card>
+
+      <InviteModal
+        visible={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        invitedBy={session?.id ?? ''}
+        onInvited={() => {
+          invitations.reload();
+          setInviteOpen(false);
+        }}
+      />
     </ScrollView>
+  );
+}
+
+function InviteModal({
+  visible,
+  onClose,
+  invitedBy,
+  onInvited,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  invitedBy: string;
+  onInvited: () => void;
+}) {
+  const [email, setEmail] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [role, setRole] = useState<Role>('instructor');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  async function submit() {
+    setError('');
+    setBusy(true);
+    try {
+      await inviteUser({ email, fullName, role, invitedBy });
+      setEmail('');
+      setFullName('');
+      setRole('instructor');
+      onInvited();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not send the invitation');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ModalSheet
+      visible={visible}
+      title="Invite a user"
+      subtitle="The invitation is recorded for auditing. Share the sign-up link with them separately."
+      onClose={onClose}>
+      <FormField label="Email address" value={email} onChangeText={setEmail} placeholder="name@iscp.edu.ph" autoCapitalize="none" keyboardType="email-address" />
+      <FormField label="Full name" value={fullName} onChangeText={setFullName} placeholder="Prof. Juan Dela Cruz" />
+
+      <View className="gap-1.5">
+        <Text variant="caption" weight="semibold" color="muted">Role</Text>
+        <View className="flex-row gap-2">
+          {(['instructor', 'admin', 'student'] as Role[]).map((option) => (
+            <Pressable
+              key={option}
+              onPress={() => setRole(option)}
+              className={`flex-1 items-center rounded-lg border px-3 py-2 ${
+                role === option
+                  ? 'border-blue-700 bg-blue-50 dark:bg-blue-900/30'
+                  : 'border-slate-200 dark:border-slate-700'
+              }`}>
+              <Text
+                variant="label"
+                weight="semibold"
+                className={role === option ? 'text-blue-700 dark:text-blue-400' : 'text-slate-500'}>
+                {titleCase(option)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      {error ? (
+        <Text variant="caption" className="text-red-600 dark:text-red-400">{error}</Text>
+      ) : null}
+
+      <Pressable
+        onPress={submit}
+        disabled={busy || !email.trim()}
+        className={`w-full rounded-xl p-3 ${busy || !email.trim() ? 'bg-slate-200 dark:bg-slate-700' : 'bg-blue-700 active:bg-blue-800'}`}>
+        {busy ? (
+          <View className="flex-row items-center justify-center gap-2">
+            <ActivityIndicator size="small" color="#fff" />
+            <Text variant="label" weight="bold" color="white">Saving…</Text>
+          </View>
+        ) : (
+          <Text
+            variant="label"
+            weight="bold"
+            className={email.trim() ? 'text-center text-white' : 'text-center text-slate-400 dark:text-slate-500'}>
+            Record Invitation
+          </Text>
+        )}
+      </Pressable>
+    </ModalSheet>
   );
 }

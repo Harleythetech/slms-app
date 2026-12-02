@@ -1,0 +1,62 @@
+# Supabase CLI configuration for the SLMS project.
+# Docs: https://supabase.com/docs/guides/local-development/cli/config
+#
+# Ports are deliberately in the 56xxx range: on Windows, Hyper-V often reserves
+# large blocks around the default 5432x ports, which makes `supabase start`
+# fail with a socket-permission error.
+
+project_id = "slms-app"
+
+[api]
+enabled = true
+port = 56321
+schemas = ["public", "storage", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 56322
+shadow_port = 56320
+major_version = 15
+
+# Demo data is loaded by scripts/seed.mjs (which can create auth users), not by
+# a SQL seed file, so disable the SQL seeder to avoid a startup warning.
+[db.seed]
+enabled = false
+
+[db.pooler]
+enabled = false
+port = 56329
+pool_mode = "transaction"
+
+[studio]
+enabled = true
+port = 56323
+
+[local_smtp]
+enabled = true
+port = 56324
+
+[storage]
+enabled = true
+file_size_limit = "50MiB"
+
+[auth]
+enabled = true
+site_url = "http://localhost:8081"
+additional_redirect_urls = ["slms-app://auth/forgot-password", "exp://127.0.0.1:8081"]
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.email]
+enabled = true
+double_confirm_changes = true
+enable_confirmations = false
+
+[realtime]
+enabled = true
+
+[analytics]
+enabled = false
+port = 56327
+backend = "postgres"

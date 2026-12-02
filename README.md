@@ -1,2 +1,354 @@
-# slms-app
-A react based Multi-Platfrom app for Student Learning Management system
+# ISCP Student Learning Management System (SLMS)
+
+A full-stack mobile learning management system for the International State College
+of the Philippines. Built with **React Native + TypeScript + Expo Router** and a
+**Supabase** backend (Postgres, Auth, Row Level Security).
+
+The app supports three roles — **student**, **instructor** and **administrator** —
+each with its own portal, navigation and permissions. Every screen reads and
+writes live Supabase data; there are no mock arrays left in the app.
+
+---
+
+## Table of contents
+
+1. [Feature overview](#feature-overview)
+2. [Tech stack](#tech-stack)
+3. [Project structure](#project-structure)
+4. [Supabase setup](#supabase-setup)
+5. [Environment variables](#environment-variables)
+6. [Seed the demo data](#seed-the-demo-data)
+7. [Run the app](#run-the-app)
+8. [Demo accounts](#demo-accounts)
+9. [Data model & security](#data-model--security)
+10. [Testing](#testing)
+11. [EAS builds](#eas-builds)
+12. [Troubleshooting](#troubleshooting)
+13. [Deliverables](#deliverables)
+
+---
+
+## Feature overview
+
+### Student portal
+- Dashboard with GWA, enrolled units, pending tasks, class schedule, deadlines,
+  recent grades and published announcements.
+- Course list with progress, instructor, schedule and room; course detail with
+  every assessment and the student's score.
+- Grades page with per-subject assessment breakdown, passing/failed badges and
+  unit-weighted GWA.
+- Profile with account, personal and academic information plus sign-out.
+- Existing-student registration (verified against the registrar's roster) and a
+  new-applicant application flow with document checklist.
+- Password reset by email.
+
+### Instructor portal
+- Dashboard with section count, total students, pending submissions, recent
+  submissions and announcements.
+- Section list with class averages, graded/pending counts and roster detail.
+- Grading queue grouped by subject and section, with per-assessment submission
+  lists and a rubric-based grading form (score + feedback).
+- Instructor settings.
+
+### Administrator portal
+- Dashboard with live user/course/enrolment counts, recent registrations,
+  announcements and course overview.
+- User management: search/filter, approve pending accounts, suspend/reactivate
+  users, record invitations.
+- Course management: create courses, assign instructors, archive/activate.
+- Announcement management: draft, publish, unpublish and search.
+- Admin settings.
+
+### Cross-cutting
+- Supabase Auth with persisted sessions (AsyncStorage), role-based redirects and
+  route guards on every portal layout.
+- Row Level Security on every table plus column-level grants and a trigger that
+  stops students from writing scores, feedback or `graded` status.
+- Loading, error (with retry) and empty states on every data screen.
+- Responsive layout: desktop sidebar + mobile bottom tabs, light/dark themes.
+- Jest unit/component tests and a TypeScript compile gate.
+
+---
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| App | Expo SDK 56, React Native 0.85, React 19, TypeScript |
+| Routing | expo-router (typed routes) |
+| Styling | NativeWind (Tailwind for React Native) |
+| Backend | Supabase (Postgres 15, Auth, PostgREST, RLS) |
+| Data access | `@supabase/supabase-js` with typed service functions in `lib/api.ts` |
+| Tests | Jest + jest-expo + `@testing-library/react-native` |
+| Builds | Expo Application Services (EAS) |
+
+---
+
+## Project structure
+
+```
+app/                       Expo Router routes
+  _layout.tsx              Fonts, theme and auth providers
+  index.tsx                Session-based landing redirect
+  auth/                    Login, register (existing/new), forgot password
+  student/                 Dashboard, courses, grades, profile, settings
+  instructor/              Dashboard, sections, grading, settings
+  admin/                   Dashboard, users, courses, announcements, settings
+components/
+  context/                 AuthContext, ThemeContext
+  navigation/              Sidebar, TopHeader, BottomTabBar
+  screens/Settings.tsx     Shared settings screen (session-driven)
+  ui/                      Text, FormField, Card, QueryState, ModalSheet
+hooks/useAsync.ts          Loading/error/reload data hook
+lib/
+  supabase.ts              Client + `isSupabaseConfigured`
+  api.ts                   All database/auth calls
+  grade.ts                 Pure grading/date helpers (unit-tested)
+  types.ts                 Domain and joined view-model types
+supabase/
+  migrations/0001_init.sql Schema, triggers, RPCs and RLS policies
+  config.toml              Local Supabase CLI config
+scripts/seed.mjs           Idempotent demo data seeder (service role)
+scripts/smoke.mjs          Live RLS/query smoke test against a project
+__tests__/                 Jest tests
+docs/                      Testing/debugging record and demo script
+eas.json                   EAS build profiles
+```
+
+---
+
+## Supabase setup
+
+You need a Supabase project (the free tier is enough).
+
+1. Create a project at <https://supabase.com/dashboard>.
+2. Open **SQL Editor**, paste the contents of
+   [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) and run it.
+   This creates the enums, tables, indexes, triggers, RPCs and RLS policies.
+3. Open **Authentication → Providers → Email** and **disable “Confirm email”**
+   for the demo. The registration flows create the account and immediately use
+   the returned session to attach the roster record / application row. (If you
+   keep confirmation on, users can still confirm and sign in, but the applicant
+   row cannot be written until they have a session.)
+4. Copy the project URL and **anon** key from **Project Settings → API**.
+
+Alternative with the Supabase CLI:
+
+```bash
+supabase link --project-ref <your-project-ref>
+supabase db push
+```
+
+---
+
+## Environment variables
+
+Copy `.env.example` to `.env` and fill it in:
+
+```bash
+EXPO_PUBLIC_SUPABASE_URL=https://<project-ref>.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon-key>
+
+# Only used by scripts/seed.mjs — never expose this in the app bundle.
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
+```
+
+`.env` is git-ignored. Variables prefixed with `EXPO_PUBLIC_` are embedded in
+the client bundle, which is safe for the anon key because RLS protects the data.
+The service role key must stay server-side.
+
+Without a configured `.env` the app still boots; the login screen shows a setup
+notice instead of failing with network errors.
+
+---
+
+## Seed the demo data
+
+```bash
+npm install
+npm run seed
+```
+
+The script uses the service role key and is idempotent: it creates the demo auth
+users (if missing), then upserts profiles, courses, sections, enrolments,
+assessments, submissions, announcements, one unclaimed roster record and an
+invitation.
+
+Seeded content includes 7 courses, 8 sections, 4 students (1 pending), 4 instructors
+(1 suspended), 5 announcements, 8 assessments and graded/pending submissions so
+every screen has data.
+
+---
+
+## Run the app
+
+```bash
+npm start          # Expo dev server (press a / i / w)
+npm run web        # Browser
+npm run android    # Android emulator/device
+npm run ios        # iOS simulator (macOS)
+```
+
+After changing `.env`, restart Expo with `npx expo start -c` so the new values
+are embedded.
+
+---
+
+## Demo accounts
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Student | `student@iscp.edu.ph` | `student123` |
+| Instructor | `instructor@iscp.edu.ph` | `instructor123` |
+| Admin | `admin@iscp.edu.ph` | `admin123` |
+
+Additional seeded accounts:
+
+| Role | Email | Password | Notes |
+| --- | --- | --- | --- |
+| Student | `ana.lim@iscp.edu.ph` | `student123` | Active |
+| Student | `sophia.cruz@iscp.edu.ph` | `student123` | Active |
+| Student | `pedro.reyes@iscp.edu.ph` | `student123` | Pending approval |
+| Instructor | `ramon.flores@iscp.edu.ph` | `instructor123` | Active |
+| Instructor | `liza.garcia@iscp.edu.ph` | `instructor123` | Active |
+| Instructor | `carlos.mendoza@iscp.edu.ph` | `instructor123` | Suspended |
+
+Registration demo: student number `2024-00099` with email
+`mark.villanueva@iscp.edu.ph` is in the roster and unclaimed. Use any password
+of 8+ characters; the account lands in `pending` until an admin approves it.
+
+---
+
+## Data model & security
+
+Tables: `profiles`, `courses`, `sections`, `enrollments`, `assessments`,
+`submissions`, `announcements`, `applications`, `student_directory`,
+`invitations`.
+
+Key security decisions:
+
+- **RLS on every table.** Students see only their own profile, enrolments,
+  submissions and the assessments for sections they are enrolled in. Instructors
+  see only sections/assessments/submissions they own. Admins see everything.
+- **Self sign-up cannot self-elevate.** `handle_new_user()` ignores role/status
+  metadata and always creates a `pending` student. Only the service role (seed)
+  or the `admin_set_user_status` RPC can change status.
+- **Column-level grants.** Authenticated users may update only contact fields on
+  their own profile; `role`, `status`, `student_no` and `email` are not writable.
+- **Grading trigger.** `guard_student_grading()` rejects any student update that
+  changes `score`, `feedback`, `status`, `graded_by` or `graded_at`.
+- **RPCs.** `verify_student_record`, `claim_student_record`,
+  `admin_set_user_status` and `admin_dashboard_counts` are `SECURITY DEFINER`
+  with explicit checks.
+
+`lib/types.ts` mirrors the schema by hand; update it whenever the SQL changes.
+
+---
+
+## Testing
+
+```bash
+npm test               # Jest suite (24 tests)
+npm run test:coverage  # With coverage
+npm run typecheck      # tsc --noEmit
+npm run smoke          # Live RLS/query checks against a configured project
+```
+
+Automated result: **3 suites, 24 tests passing**; `tsc --noEmit` exits 0.
+
+- `__tests__/grade.test.ts` — grade scale, GWA weighting, incomplete grades,
+  date/overdue helpers.
+- `__tests__/auth-context.test.ts` — profile → session mapping and role home
+  paths.
+- `__tests__/query-state.test.tsx` — loading/error/empty states and retry button.
+
+### Live database validation
+
+The schema was applied and exercised against a local Supabase stack
+(`supabase start` + `npm run seed`), not just type-checked:
+
+- Migration `0001_init.sql` applied without errors.
+- Seed script created 9 auth users, 7 courses, 8 sections, enrolments,
+  assessments, submissions, announcements, the unclaimed roster record and an
+  invitation.
+- `SMOKE_WRITE=1 npm run smoke` — **26/26 checks passed**, including the app's
+  deepest PostgREST queries (`getInstructorGradingOverview`,
+  `getSubmissionDetail`, `getStudentDashboard`, `getAdminDashboard`) and the
+  RLS denials (students cannot read peers, invitations or write grades).
+- Registration flows — **13/13 checks passed**: roster claim, rejection of
+  self-elevation via sign-up metadata, applicant row insert, and admin approval.
+
+Manual end-to-end checks and the full debugging log live in
+[`docs/TESTING.md`](docs/TESTING.md). The demonstration script is in
+[`docs/DEMO.md`](docs/DEMO.md).
+
+#### Running the local stack on Windows
+
+`supabase/config.toml` uses 56xxx ports because Windows/Hyper-V often reserves
+the default 5432x range. Start with `npx supabase start`, then copy `API URL`
+and `ANON_KEY` from its output into `.env`. `npm run smoke` reads `.env`
+automatically.
+
+---
+
+## EAS builds
+
+One-time setup (requires an Expo account):
+
+```bash
+npm install -g eas-cli
+eas login
+eas init            # writes extra.eas.projectId into app.json
+```
+
+Then build:
+
+```bash
+eas build --platform android --profile preview     # installable APK
+eas build --platform android --profile production  # Play Store AAB
+eas build --platform ios --profile production      # requires Apple credentials
+```
+
+`eas.json` defines `preview` (internal distribution, APK) and `production`
+(auto-incrementing version, AAB). Bundle identifiers are
+`ph.edu.iscp.slms` for both platforms.
+
+Supabase environment variables must also exist in the EAS build environment.
+With EAS CLI you can create them from your local `.env`:
+
+```bash
+eas env:create --name EXPO_PUBLIC_SUPABASE_URL --value "https://..." --environment production --visibility plaintext
+eas env:create --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "..." --environment production --visibility sensitive
+```
+
+The service role key is **not** needed for builds.
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| Login screen says “Supabase is not configured” | Create `.env` from `.env.example`, then `npx expo start -c`. |
+| “No unclaimed student record matches…” | Check student number and email; the record may already be claimed. Use `2024-00099` / `mark.villanueva@iscp.edu.ph` for the demo. |
+| Pending after registration | Expected. Sign in as admin → Users → Approve. |
+| “new row violates row-level security policy” on application submit | Enable a session by disabling “Confirm email” in Supabase Auth (see setup step 3). |
+| Password reset link does not sign you in | The app listens for `slms-app://auth/forgot-password#access_token=…`; make sure the redirect URL is allowed in **Authentication → URL Configuration**. |
+| `npm install` peer conflicts | Keep `jest-expo` pinned to the Expo SDK major (`~56`). |
+| Blank data screens | Run `npm run seed` and confirm the service role key is set. |
+| `supabase start` fails with “ports are not available / access permissions” | Windows reserved the default ports. The repo's `config.toml` already uses 56xxx; if you changed it, pick another range outside `netsh int ipv4 show excludedportrange protocol=tcp`. |
+| `supabase start` warns about `supabase/seed.sql` | The SQL seeder is disabled in `config.toml`; demo data comes from `npm run seed`. |
+
+---
+
+## Deliverables
+
+- Full-stack source in this repository (`main` branch).
+- SQL schema/RLS in `supabase/migrations/0001_init.sql`.
+- Seed script in `scripts/seed.mjs`.
+- Live smoke test in `scripts/smoke.mjs`.
+- EAS configuration in `eas.json` + identifiers in `app.json`.
+- Automated tests in `__tests__/`.
+- Test/debug record: [`docs/TESTING.md`](docs/TESTING.md).
+- Demonstration script: [`docs/DEMO.md`](docs/DEMO.md).

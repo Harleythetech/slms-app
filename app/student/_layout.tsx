@@ -1,11 +1,17 @@
 import { View } from 'react-native';
-import { Slot } from 'expo-router';
+import { Redirect, Slot } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Sidebar } from '@/components/navigation/Sidebar';
 import { TopHeader } from '@/components/navigation/TopHeader';
 import { BottomTabBar } from '@/components/navigation/BottomTabBar';
+import { useAuth } from '@/components/context/AuthContext';
 
 export default function StudentLayout() {
+  const { session, loaded } = useAuth();
+
+  if (!loaded) return null;
+  if (!session || session.role !== 'student') return <Redirect href="/auth/login" />;
+
   return (
     <SafeAreaView
       className="flex-1 bg-slate-50 dark:bg-slate-950"

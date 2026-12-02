@@ -2,6 +2,7 @@ import { Pressable, View } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Text } from '@/components/ui/Text';
+import { useAuth } from '@/components/context/AuthContext';
 
 const PAGE_TITLES: Record<string, string> = {
   '/student/dashboard': 'Dashboard',
@@ -21,6 +22,7 @@ function getTitle(pathname: string): string {
 export function TopHeader() {
   const pathname = usePathname();
   const router = useRouter();
+  const { session } = useAuth();
   const title = getTitle(pathname);
 
   return (
@@ -54,7 +56,7 @@ export function TopHeader() {
           onPress={() => router.push('/student/profile' as any)}
           accessibilityLabel="Profile"
           className="h-9 w-9 items-center justify-center rounded-full bg-blue-700 active:opacity-70">
-          <Text variant="label" weight="bold" color="white">JD</Text>
+          <Text variant="label" weight="bold" color="white">{session?.initials ?? '—'}</Text>
         </Pressable>
       </View>
     </View>

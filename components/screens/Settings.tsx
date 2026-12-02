@@ -88,8 +88,20 @@ function SectionCard({
 
 export function Settings({ role = 'student' }: { role?: 'student' | 'instructor' | 'admin' }) {
   const router = useRouter();
-  const { colorScheme, themeMode, setThemeMode } = useTheme();
-  const { logout } = useAuth();
+  const { themeMode, setThemeMode } = useTheme();
+  const { session, logout } = useAuth();
+
+  const profileName = session?.name ?? (role === 'student' ? 'Student' : role === 'instructor' ? 'Instructor' : 'Administrator');
+  const profileInitials = session?.initials ?? (role === 'student' ? 'ST' : role === 'instructor' ? 'IN' : 'AD');
+  const profileMeta =
+    role === 'student'
+      ? `${session?.studentNo ?? '—'} · ${session?.section ?? '—'}`
+      : role === 'instructor'
+        ? session?.department ?? 'Faculty'
+        : 'ISCP Portal Administration';
+  const profileEmail = session?.email ?? '—';
+  const profileHref =
+    role === 'student' ? '/student/profile' : role === 'instructor' ? '/instructor' : '/admin';
 
   // Notifications (local state only — no backend yet)
   const [pushEnabled, setPushEnabled] = useState(true);
@@ -115,42 +127,22 @@ export function Settings({ role = 'student' }: { role?: 'student' | 'instructor'
               }}
               className="bg-blue-200 dark:bg-blue-800">
               <Text variant="subheading" weight="bold" className="text-blue-700 dark:text-blue-300">
-                {role === 'student' ? 'JD' : role === 'instructor' ? 'MS' : 'AD'}
+                {profileInitials}
               </Text>
             </View>
             <View style={{ flex: 1 }} className="gap-0.5">
               <Text variant="subheading" weight="bold">
-                {role === 'student'
-                  ? 'Juan Dela Cruz'
-                  : role === 'instructor'
-                    ? 'Prof. Maria Santos'
-                    : 'System Administrator'}
+                {profileName}
               </Text>
               <Text variant="label" color="muted">
-                {role === 'student'
-                  ? '2024-00001 · BSIT-1A'
-                  : role === 'instructor'
-                    ? 'Dept. of Information Technology'
-                    : 'ISCP Portal Administration'}
+                {profileMeta}
               </Text>
               <Text variant="caption" color="muted">
-                {role === 'student'
-                  ? 'juan.delacruz@iscp.edu.ph'
-                  : role === 'instructor'
-                    ? 'maria.santos@iscp.edu.ph'
-                    : 'admin@iscp.edu.ph'}
+                {profileEmail}
               </Text>
             </View>
             <Pressable
-              onPress={() =>
-                router.push(
-                  role === 'student'
-                    ? ('/student/profile' as any)
-                    : role === 'instructor'
-                      ? ('/instructor' as any)
-                      : ('/admin' as any)
-                )
-              }
+              onPress={() => router.push(profileHref as any)}
               className="rounded-full bg-blue-100 px-3 py-1.5 dark:bg-blue-900/40">
               <Text variant="caption" weight="semibold" color="accent">
                 Edit
@@ -248,13 +240,7 @@ export function Settings({ role = 'student' }: { role?: 'student' | 'instructor'
             <SettingsRow
               icon="mail-outline"
               label="Email Address"
-              description={
-                role === 'student'
-                  ? 'juan.delacruz@iscp.edu.ph'
-                  : role === 'instructor'
-                    ? 'maria.santos@iscp.edu.ph'
-                    : 'admin@iscp.edu.ph'
-              }
+              description={profileEmail}
               onPress={() => {}}
             />
             <SettingsRow

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   View,
@@ -13,6 +14,7 @@ import { Text } from '@/components/ui/Text';
 import { FormField } from '@/components/ui/FormField';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { StepIndicator } from '@/components/ui/StepIndicator';
+import { registerApplicant } from '@/lib/api';
 
 const STEPS = ['Personal', 'Academic', 'Documents', 'Credentials'];
 
@@ -63,6 +65,9 @@ export default function NewApplicant() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const canNext =
     step === 1
@@ -275,19 +280,77 @@ export default function NewApplicant() {
         )}
       </View>
 
+      {error ? (
+        <View className="flex-row items-center gap-2 rounded-xl bg-red-50 px-4 py-3 dark:bg-red-900/20">
+          <Ionicons name="alert-circle-outline" size={16} color="#ef4444" />
+          <Text className="flex-1 text-sm text-red-600 dark:text-red-400">{error}</Text>
+        </View>
+      ) : null}
+
+      {notice ? (
+        <View className="gap-1 rounded-xl bg-green-50 px-4 py-3 dark:bg-green-900/20">
+          <Text className="text-sm font-semibold text-green-700 dark:text-green-400">{notice}</Text>
+          <Text className="text-xs text-green-700 dark:text-green-400">
+            An administrator will review your documents and activate the account.
+          </Text>
+        </View>
+      ) : null}
+
       {/* Actions */}
       <View className="gap-2">
         <Pressable
-          onPress={() => {
-            if (step < STEPS.length) setStep(step + 1);
-            else router.replace('/auth/login');
+          onPress={async () => {
+            setError('');
+            if (step < STEPS.length) {
+              setStep(step + 1);
+              return;
+            }
+
+            setSubmitting(true);
+            try {
+              const result = await registerApplicant({
+                firstName,
+                middleName,
+                lastName,
+                birthdate,
+                phone,
+                address,
+                strand,
+                preferredCourse: course,
+                previousSchool,
+                schoolYear,
+                documents: docs,
+                email,
+                password,
+              });
+              setNotice(
+                result.needsEmailConfirmation
+                  ? 'Application submitted. Check your email to confirm your address.'
+                  : 'Application submitted successfully.'
+              );
+              setTimeout(() => router.replace('/auth/login'), 2200);
+            } catch (cause) {
+              setError(cause instanceof Error ? cause.message : 'Could not submit application');
+            } finally {
+              setSubmitting(false);
+            }
           }}
-          disabled={!canNext}
+          disabled={!canNext || submitting}
           accessibilityRole="button"
-          className={`w-full rounded-xl p-4 ${canNext ? 'bg-blue-700 active:bg-blue-800' : 'bg-slate-200 dark:bg-slate-700'}`}>
-          <Text className={`text-center text-base font-bold ${canNext ? 'text-white' : 'text-slate-400 dark:text-slate-500'}`}>
-            {step === STEPS.length ? 'Submit Application' : 'Continue'}
-          </Text>
+          className={`w-full rounded-xl p-4 ${
+            canNext && !submitting ? 'bg-blue-700 active:bg-blue-800' : 'bg-slate-200 dark:bg-slate-700'
+          }`}>
+          {submitting ? (
+            <View className="flex-row items-center justify-center gap-2">
+              <ActivityIndicator size="small" color="#fff" />
+              <Text className="text-base font-bold text-white">Submitting…</Text>
+            </View>
+          ) : (
+            <Text
+              className={`text-center text-base font-bold ${canNext ? 'text-white' : 'text-slate-400 dark:text-slate-500'}`}>
+              {step === STEPS.length ? 'Submit Application' : 'Continue'}
+            </Text>
+          )}
         </Pressable>
         {step === 3 && (
           <Text className="text-center text-xs text-slate-400">All documents must be marked as ready to continue.</Text>

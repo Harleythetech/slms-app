@@ -1,120 +1,214 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
+import * as Linking from 'expo-linking';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+import {
+  fetchProfile,
+  signInWithPassword,
+  signOut as signOutApi,
+} from '@/lib/api';
+import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import type { Profile, Role, SessionUser } from '@/lib/types';
 
-type Role = 'student' | 'instructor' | 'admin';
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 
-interface User {
-  id: string;
-  name: string;
-  email: string;
-  role: Role;
-  initials: string;
-  /** Where this role's portal lives. */
-  homePath: string;
+const HOME_PATHS: Record<Role, string> = {
+  student: '/student/dashboard',
+  instructor: '/instructor',
+  admin: '/admin',
+};
+
+/** Convert a profiles row into the app's session shape. */
+export function toSessionUser(profile: Profile): SessionUser {
+  return {
+    id: profile.id,
+    name: profile.full_name,
+    email: profile.email,
+    role: profile.role,
+    initials: profile.initials || profile.full_name.slice(0, 2).toUpperCase(),
+    status: profile.status,
+    studentNo: profile.student_no,
+    program: profile.program,
+    yearLevel: profile.year_level,
+    section: profile.section,
+    department: profile.department,
+    phone: profile.phone,
+    address: profile.address,
+    birthdate: profile.birthdate,
+    gender: profile.gender,
+    homePath: HOME_PATHS[profile.role] ?? '/student/dashboard',
+  };
 }
 
 interface AuthContextValue {
-  /** The currently logged-in user, or null. */
-  session: User | null;
-  /** True until we've checked AsyncStorage for a saved session. */
+  /** The signed-in, active user, or null. */
+  session: SessionUser | null;
+  /** True until the persisted Supabase session has been checked. */
   loaded: boolean;
-  /** Validate email/password against dummy accounts and set the session. Returns the user on success, null on failure. */
-  login: (email: string, password: string) => User | null;
-  /** Clear the session and redirect to login. */
-  logout: () => void;
+  /** False until EXPO_PUBLIC_SUPABASE_* are configured. */
+  configured: boolean;
+  login: (email: string, password: string) => Promise<SessionUser>;
+  logout: () => Promise<void>;
+  refresh: () => Promise<void>;
 }
-
-// ─── Dummy Accounts ───────────────────────────────────────────────────────────
-
-const DUMMY_ACCOUNTS: Record<string, { password: string; user: User }> = {
-  'student@iscp.edu.ph': {
-    password: 'student123',
-    user: {
-      id: '2024-00001',
-      name: 'Juan Dela Cruz',
-      email: 'student@iscp.edu.ph',
-      role: 'student',
-      initials: 'JD',
-      homePath: '/student/dashboard',
-    },
-  },
-  'instructor@iscp.edu.ph': {
-    password: 'instructor123',
-    user: {
-      id: 'FAC-002',
-      name: 'Prof. Maria Santos',
-      email: 'instructor@iscp.edu.ph',
-      role: 'instructor',
-      initials: 'MS',
-      homePath: '/instructor',
-    },
-  },
-  'admin@iscp.edu.ph': {
-    password: 'admin123',
-    user: {
-      id: 'ADMIN-001',
-      name: 'System Administrator',
-      email: 'admin@iscp.edu.ph',
-      role: 'admin',
-      initials: 'AD',
-      homePath: '/admin',
-    },
-  },
-};
-
-// ─── Context ──────────────────────────────────────────────────────────────────
 
 const AuthContext = createContext<AuthContextValue>({
   session: null,
   loaded: false,
-  login: () => null,
-  logout: () => {},
+  configured: false,
+  login: async () => {
+    throw new Error('AuthProvider is not mounted');
+  },
+  logout: async () => {},
+  refresh: async () => {},
 });
 
-const STORAGE_KEY = '@slms_session';
-
-// ─── Provider ─────────────────────────────────────────────────────────────────
+// ─── Provider ────────────────────────────────────────────────────────────────
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<User | null>(null);
+  const [session, setSession] = useState<SessionUser | null>(null);
   const [loaded, setLoaded] = useState(false);
 
-  // Load persisted session on mount
-  useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY).then((raw) => {
-      if (raw) {
-        try {
-          const saved = JSON.parse(raw) as User;
-          setSession(saved);
-        } catch {}
-      }
-      setLoaded(true);
-    });
+  const applyUser = useCallback((profile: Profile | null) => {
+    if (!profile || profile.status !== 'active') {
+      setSession(null);
+      return;
+    }
+    setSession(toSessionUser(profile));
   }, []);
 
-  function login(email: string, password: string): User | null {
-    const account = DUMMY_ACCOUNTS[email.toLowerCase()];
-    if (!account || account.password !== password) return null;
-    setSession(account.user);
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(account.user));
-    return account.user;
-  }
-
-  function logout() {
-    setSession(null);
-    AsyncStorage.removeItem(STORAGE_KEY);
-  }
-
-  return (
-    <AuthContext.Provider value={{ session, loaded, login, logout }}>
-      {children}
-    </AuthContext.Provider>
+  const loadProfile = useCallback(
+    async (userId: string) => {
+      try {
+        const profile = await fetchProfile(userId);
+        applyUser(profile);
+      } catch {
+        setSession(null);
+      }
+    },
+    [applyUser]
   );
+
+  // Restore the persisted session once, then follow Supabase auth events.
+  useEffect(() => {
+    let alive = true;
+
+    async function bootstrap() {
+      if (!isSupabaseConfigured) {
+        if (alive) setLoaded(true);
+        return;
+      }
+
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (data.session?.user && alive) {
+          await loadProfile(data.session.user.id);
+        }
+      } catch {
+        // Corrupt/expired storage — start signed out.
+      } finally {
+        if (alive) setLoaded(true);
+      }
+    }
+
+    bootstrap();
+
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'SIGNED_OUT' || !nextSession?.user) {
+        setSession(null);
+        return;
+      }
+
+      // Supabase warns against awaiting network calls inside this callback;
+      // defer the profile fetch to the next tick.
+      if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
+        const userId = nextSession.user.id;
+        setTimeout(() => {
+          void loadProfile(userId);
+        }, 0);
+      }
+    });
+
+    return () => {
+      alive = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [loadProfile]);
+
+  // Password-recovery links come back to the app with tokens in the URL
+  // fragment (slms-app://auth/forgot-password#access_token=…). Turn those into
+  // a real Supabase session so the reset screen can call updateUser().
+  useEffect(() => {
+    let alive = true;
+
+    async function handleUrl(url: string | null) {
+      if (!url || !isSupabaseConfigured) return;
+      const raw = url.includes('#') ? url.split('#')[1] : url.split('?')[1] ?? '';
+      const params = new URLSearchParams(raw);
+      const accessToken = params.get('access_token');
+      const refreshToken = params.get('refresh_token');
+      if (!accessToken || !refreshToken) return;
+
+      try {
+        await supabase.auth.setSession({
+          access_token: accessToken,
+          refresh_token: refreshToken,
+        });
+      } catch {
+        // Expired or malformed link — the user can request a new one.
+      }
+    }
+
+    void Linking.getInitialURL().then((url) => {
+      if (alive) void handleUrl(url);
+    });
+
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      void handleUrl(url);
+    });
+
+    return () => {
+      alive = false;
+      subscription.remove();
+    };
+  }, []);
+
+  const login = useCallback(async (email: string, password: string) => {
+    const { profile } = await signInWithPassword(email, password);
+    applyUser(profile);
+    return toSessionUser(profile);
+  }, [applyUser]);
+
+  const logout = useCallback(async () => {
+    setSession(null);
+    try {
+      await signOutApi();
+    } catch {
+      // Already signed out locally; nothing else to do.
+    }
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const { data } = await supabase.auth.getUser();
+    if (data.user) await loadProfile(data.user.id);
+  }, [loadProfile]);
+
+  const value = useMemo(
+    () => ({ session, loaded, configured: isSupabaseConfigured, login, logout, refresh }),
+    [session, loaded, login, logout, refresh]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-// ─── Hook ─────────────────────────────────────────────────────────────────────
+// ─── Hook ────────────────────────────────────────────────────────────────────
 
 export function useAuth() {
   return useContext(AuthContext);
