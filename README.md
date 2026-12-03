@@ -24,8 +24,9 @@ writes live Supabase data; there are no mock arrays left in the app.
 10. [Data model & security](#data-model--security)
 11. [Testing](#testing)
 12. [EAS builds](#eas-builds)
-13. [Troubleshooting](#troubleshooting)
-14. [Deliverables](#deliverables)
+13. [Android APK via GitHub Actions](#android-apk-github-actions)
+14. [Troubleshooting](#troubleshooting)
+15. [Deliverables](#deliverables)
 
 ---
 
@@ -375,6 +376,35 @@ eas env:create --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "..." --environment 
 ```
 
 The service role key is **not** needed for builds.
+
+---
+
+## Android APK via GitHub Actions
+
+[`.github/workflows/android-apk.yml`](.github/workflows/android-apk.yml) builds a
+release APK on GitHub's runners, so you need neither Android Studio, a local JDK
+or the Android SDK — and no Expo account.
+
+1. **One-time:** add the Supabase values as repository secrets
+   (**Settings → Secrets and variables → Actions → New repository secret**):
+   `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Without them
+   the APK still builds, but it opens to the "Supabase is not configured" notice.
+2. **Run it:** push to `main`, or open **Actions → Android APK → Run workflow**.
+3. **Download:** open the finished run and take `slms-apk-<sha>` from
+   **Artifacts** — a zip containing `slms-app.apk`.
+4. **Install:** copy the APK to the phone and open it (allow "install unknown
+   apps"), or run `adb install -r slms-app.apk`.
+
+The job runs `npm ci` → `npx expo prebuild --platform android` →
+`./gradlew assembleRelease` → upload artifact (kept 30 days), with the Gradle
+cache reused between runs.
+
+The APK is signed with the **debug keystore** that `expo prebuild` generates, so
+it sideloads fine but Google Play will not accept it. For store distribution use
+the EAS `production` profile with a real keystore.
+
+Expect ~25–40 minutes for the first run (four ABIs, New Architecture, Hermes);
+later runs are faster thanks to the Gradle cache.
 
 ---
 
