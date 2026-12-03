@@ -415,6 +415,20 @@ contain spaces — otherwise the NDK's CMake toolchain mis-parses its flags and
 `libc++` symbols go missing at link time. GitHub's runners have neither problem,
 which is why this workflow exists.
 
+### Releases
+
+Pushing a `v*` tag builds the APK and attaches it to a GitHub Release, giving a
+permanent download URL instead of a 30-day artifact:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The asset is `slms-app-v1.0.0.apk`. Keep `version` in `app.json` in step with the
+tag so the APK's `versionName` matches the release. Re-running the workflow for an
+existing tag replaces the asset (`--clobber`) rather than failing.
+
 ---
 
 ## Troubleshooting
