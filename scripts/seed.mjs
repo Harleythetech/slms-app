@@ -533,8 +533,36 @@ async function ensureUser(existing, spec) {
   return id;
 }
 
+// Fail before touching auth users when the project has no SLMS schema yet.
+// Without this the first profile upsert fails with PostgREST's fairly cryptic
+// "Could not find the table 'public.profiles' in the schema cache".
+async function preflight() {
+  const { error } = await db.from('profiles').select('id').limit(1);
+  if (!error) return;
+
+  const missingTable =
+    error.code === 'PGRST205' || /could not find the table|does not exist/i.test(error.message);
+
+  if (!missingTable) throw new Error(`preflight: ${error.message}`);
+
+  console.error(
+    '\nThe SLMS schema is missing: public.profiles does not exist.\n\n' +
+      `This project (${url}) has no tables yet. Apply the migration first:\n` +
+      '  1. Open the Supabase dashboard for this project\n' +
+      '  2. SQL Editor -> New query\n' +
+      '  3. Paste the whole of supabase/migrations/0001_init.sql and press Run\n' +
+      "  4. Run: notify pgrst, 'reload schema';\n" +
+      '  5. Run `npm run seed` again\n\n' +
+      'CLI alternative:\n' +
+      '  npx supabase link --project-ref <project-ref>\n' +
+      '  npx supabase db push\n'
+  );
+  process.exit(1);
+}
+
 async function main() {
   console.log(`\nSeeding ${url}\n`);
+  await preflight();
 
   // 1. Accounts ──────────────────────────────────────────────────────────────
   console.log('Accounts');

@@ -122,9 +122,15 @@ eas.json                   EAS build profiles
 You need a Supabase project (the free tier is enough).
 
 1. Create a project at <https://supabase.com/dashboard>.
-2. Open **SQL Editor**, paste the contents of
+   A brand-new project is empty: **Database → Tables** says *“No tables created
+   yet”*. That is expected — the next step is what creates the SLMS schema.
+2. Open the **SQL Editor** (the `>_` icon in the left rail), paste the contents of
    [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) and run it.
    This creates the enums, tables, indexes, triggers, RPCs and RLS policies.
+   Verify with `select to_regclass('public.profiles');` — it must not return null.
+   If it does return null, the script did not run; if `npm run seed` still reports
+   the table as missing, reload PostgREST's cache with
+   `notify pgrst, 'reload schema';`.
 3. Open **Authentication → Providers → Email** and **disable “Confirm email”**
    for the demo. The registration flows create the account and immediately use
    the returned session to attach the roster record / application row. (If you
