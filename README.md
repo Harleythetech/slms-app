@@ -1,5 +1,7 @@
 # ISCP Student Learning Management System (SLMS)
 
+[![Android APK](https://github.com/Harleythetech/slms-app/actions/workflows/android-apk.yml/badge.svg)](https://github.com/Harleythetech/slms-app/actions/workflows/android-apk.yml)
+
 A full-stack mobile learning management system for the International State College
 of the Philippines. Built with **React Native + TypeScript + Expo Router** and a
 **Supabase** backend (Postgres, Auth, Row Level Security).
@@ -406,6 +408,13 @@ the EAS `production` profile with a real keystore.
 Expect ~25–40 minutes for the first run (four ABIs, New Architecture, Hermes);
 later runs are faster thanks to the Gradle cache.
 
+Building the APK **locally** instead needs JDK 17 as `JAVA_HOME` (the generated
+project requests a Java 17 toolchain; with a newer JDK, Gradle tries to download
+one and fails on its outdated Foojay resolver), and the Android SDK path must not
+contain spaces — otherwise the NDK's CMake toolchain mis-parses its flags and
+`libc++` symbols go missing at link time. GitHub's runners have neither problem,
+which is why this workflow exists.
+
 ---
 
 ## Troubleshooting
@@ -419,6 +428,8 @@ later runs are faster thanks to the Gradle cache.
 | Password reset link does not sign you in | The app listens for `slms-app://auth/forgot-password#access_token=…`; make sure the redirect URL is allowed in **Authentication → URL Configuration**. |
 | `npm install` peer conflicts | Keep `jest-expo` pinned to the Expo SDK major (`~56`). |
 | Blank data screens | Run `npm run seed` and confirm the service role key is set. |
+| `gradlew assembleRelease` fails with `JvmVendorSpec ... IBM_SEMERU` | The native build wants a Java 17 toolchain. Point `JAVA_HOME` at a JDK 17, or let the GitHub Actions workflow build it. |
+| Native link fails with `undefined symbol: operator new` / `std::__ndk1::...` | The Android SDK (or project) path contains a space; the NDK CMake toolchain drops flags. Move the SDK/project to a space-free path or use the GitHub Actions workflow. |
 | `supabase start` fails with “ports are not available / access permissions” | Windows reserved the default ports. The repo's `config.toml` already uses 56xxx; if you changed it, pick another range outside `netsh int ipv4 show excludedportrange protocol=tcp`. |
 | `supabase start` warns about `supabase/seed.sql` | The SQL seeder is disabled in `config.toml`; demo data comes from `npm run seed`. |
 
