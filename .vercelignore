@@ -1,0 +1,10 @@
+# Local build output and caches: Vercel runs `npm run build:web` itself.
+dist/
+.expo/
+node_modules/
+
+# Never needed by the build, and contains secrets when present.
+.env
+.env.*
+supabase/.temp/
+supabase/.branches/

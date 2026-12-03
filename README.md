@@ -19,12 +19,13 @@ writes live Supabase data; there are no mock arrays left in the app.
 5. [Environment variables](#environment-variables)
 6. [Seed the demo data](#seed-the-demo-data)
 7. [Run the app](#run-the-app)
-8. [Demo accounts](#demo-accounts)
-9. [Data model & security](#data-model--security)
-10. [Testing](#testing)
-11. [EAS builds](#eas-builds)
-12. [Troubleshooting](#troubleshooting)
-13. [Deliverables](#deliverables)
+8. [Deploy the web build (Vercel)](#deploy-the-web-build-vercel)
+9. [Demo accounts](#demo-accounts)
+10. [Data model & security](#data-model--security)
+11. [Testing](#testing)
+12. [EAS builds](#eas-builds)
+13. [Troubleshooting](#troubleshooting)
+14. [Deliverables](#deliverables)
 
 ---
 
@@ -198,6 +199,51 @@ npm run ios        # iOS simulator (macOS)
 
 After changing `.env`, restart Expo with `npx expo start -c` so the new values
 are embedded.
+
+---
+
+## Deploy the web build (Vercel)
+
+**Yes — the web target runs on Vercel as a static single-page app.** The iOS and
+Android builds are not hosted there; they ship through EAS (see
+[EAS builds](#eas-builds)).
+
+[`vercel.json`](vercel.json) already contains the settings, so the dashboard needs
+no build tweaking:
+
+| Setting | Value |
+| --- | --- |
+| Framework preset | Other (`"framework": null`) |
+| Build command | `npm run build:web` → `expo export --platform web` |
+| Output directory | `dist` |
+| Rewrites | every path → `index.html` (client-side routing) |
+
+1. Import the GitHub repo at <https://vercel.com/new>.
+2. Add these environment variables for Production **and** Preview:
+   `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`.
+   Do **not** add `SUPABASE_SERVICE_ROLE_KEY` — the web bundle is public, and the
+   seed script is the only thing that needs the service role key.
+3. Deploy.
+
+`EXPO_PUBLIC_*` values are inlined at build time, so after changing them in Vercel
+you must redeploy (**Deployments → ⋯ → Redeploy**).
+
+Finally, allow the deployment in Supabase: **Authentication → URL Configuration**
+→ set **Site URL** to the Vercel domain and add
+`https://<your-app>.vercel.app/**` to **Redirect URLs**. That is what makes the
+"Forgot password" email link return to the deployed app instead of the native
+`slms-app://` scheme (see `passwordResetRedirect()` in
+[`lib/api.ts`](lib/api.ts)).
+
+Notes:
+
+- The export is an SPA: sessions live in the browser's `localStorage` and there is
+  no SSR/SEO output. That is fine for a portal/demo app.
+- `npx expo export --platform web` was verified locally; it writes
+  `dist/index.html` plus hashed JS/CSS bundles, and Metro bundles ~2 MB of JS, so
+  expect the first Vercel build to take a few minutes.
+- `npm run web` is still the fastest way to iterate locally; the Vercel build uses
+  the same Metro pipeline.
 
 ---
 

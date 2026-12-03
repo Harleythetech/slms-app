@@ -1,4 +1,5 @@
 import type { PostgrestError } from '@supabase/supabase-js';
+import { Platform } from 'react-native';
 
 import { supabase } from './supabase';
 import type {
@@ -106,9 +107,21 @@ export async function signOut(): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
+/**
+ * Reset links open the installed app through its `slms-app://` scheme. A browser
+ * cannot follow that scheme, so the web build redirects to its own origin and
+ * supabase-js picks the recovery tokens up from the URL hash.
+ */
+function passwordResetRedirect(): string {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return `${window.location.origin}/auth/forgot-password`;
+  }
+  return 'slms-app://auth/forgot-password';
+}
+
 export async function requestPasswordReset(email: string): Promise<void> {
   const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-    redirectTo: 'slms-app://auth/forgot-password',
+    redirectTo: passwordResetRedirect(),
   });
   if (error) throw new Error(error.message);
 }

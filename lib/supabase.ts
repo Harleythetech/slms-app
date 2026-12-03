@@ -1,6 +1,7 @@
 import 'react-native-url-polyfill/auto';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Platform } from 'react-native';
 import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
@@ -31,8 +32,10 @@ export const supabase = createClient(
       storage: typeof window === 'undefined' ? serverStorage : AsyncStorage,
       autoRefreshToken: true,
       persistSession: true,
-      // Expo Router handles the URL callback itself.
-      detectSessionInUrl: false,
+      // On the web build, supabase-js parses the recovery tokens from the URL
+      // hash after the user opens the reset email. Native deep links are
+      // handled by the Linking listener in AuthContext instead.
+      detectSessionInUrl: Platform.OS === 'web',
     },
   }
 );
