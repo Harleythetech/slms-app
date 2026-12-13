@@ -20,8 +20,9 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const router = useRouter();
-  const { login, configured } = useAuth();
+  const { login, loginWithGoogle, configured } = useAuth();
   const { width } = useWindowDimensions();
   const isDesktop = width >= 1024;
 
@@ -39,6 +40,19 @@ export default function Login() {
       );
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleGoogleLogin() {
+    setError('');
+    setGoogleSubmitting(true);
+    try {
+      const user = await loginWithGoogle();
+      router.replace(user.homePath as any);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Google sign-in failed. Try again.');
+    } finally {
+      setGoogleSubmitting(false);
     }
   }
 
@@ -225,13 +239,22 @@ export default function Login() {
 
             {/* Google SSO */}
             <Pressable
-              onPress={() => {}}
+              onPress={handleGoogleLogin}
+              disabled={googleSubmitting || !configured}
               accessibilityRole="button"
               accessibilityLabel="Continue with Google"
-              className="w-full flex-row items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-4 hover:bg-slate-50 active:scale-[0.99] active:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800/80 dark:active:bg-slate-800">
-              <GoogleLogo size={20} />
+              className={`w-full flex-row items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-4 active:scale-[0.99] dark:border-slate-800 dark:bg-slate-900 ${
+                googleSubmitting || !configured
+                  ? 'opacity-60'
+                  : 'hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/80 dark:active:bg-slate-800'
+              }`}>
+              {googleSubmitting ? (
+                <ActivityIndicator size="small" color="#64748b" />
+              ) : (
+                <GoogleLogo size={20} />
+              )}
               <Text className="text-base font-semibold text-slate-800 dark:text-slate-100">
-                Continue with Google
+                {googleSubmitting ? 'Opening Google…' : 'Continue with Google'}
               </Text>
             </Pressable>
             {/* Sign Up Link */}
@@ -245,6 +268,19 @@ export default function Login() {
                 </Link>
               </Text>
             </View>
+
+            {/* Legal */}
+            <Text className="text-center text-xs leading-relaxed text-slate-400 dark:text-slate-500">
+              By signing in you agree to our{' '}
+              <Link href={'/legal/terms' as any} className="font-semibold text-blue-700 dark:text-blue-500">
+                Terms of Service
+              </Link>{' '}
+              and{' '}
+              <Link href={'/legal/privacy' as any} className="font-semibold text-blue-700 dark:text-blue-500">
+                Privacy Policy
+              </Link>
+              .
+            </Text>
 
             {/* Demo Accounts */}
             <View className="gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/50">

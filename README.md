@@ -66,6 +66,10 @@ writes live Supabase data; there are no mock arrays left in the app.
 ### Cross-cutting
 - Supabase Auth with persisted sessions (AsyncStorage), role-based redirects and
   route guards on every portal layout.
+- Email/password sign-in plus Google OAuth (web and native) and password reset.
+- In-app notification centre reachable from the bell in every portal header;
+  notification toggles persist per account on the device.
+- Terms of Service and Privacy Policy screens linked from login and Settings.
 - Row Level Security on every table plus column-level grants and a trigger that
   stops students from writing scores, feedback or `graded` status.
 - Loading, error (with retry) and empty states on every data screen.
@@ -94,20 +98,24 @@ writes live Supabase data; there are no mock arrays left in the app.
 app/                       Expo Router routes
   _layout.tsx              Fonts, theme and auth providers
   index.tsx                Session-based landing redirect
-  auth/                    Login, register (existing/new), forgot password
+  auth/                    Login, register (existing/new), forgot password, OAuth callback
   student/                 Dashboard, courses, grades, profile, settings
   instructor/              Dashboard, sections, grading, settings
   admin/                   Dashboard, users, courses, announcements, settings
+  notifications.tsx        Notification centre (announcements + role activity)
+  legal/                   Terms of Service and Privacy Policy screens
 components/
   context/                 AuthContext, ThemeContext
   navigation/              Sidebar, TopHeader, BottomTabBar
   screens/Settings.tsx     Shared settings screen (session-driven)
+  screens/LegalDocument.tsx Shared legal-document reader
   ui/                      Text, FormField, Card, QueryState, ModalSheet
 hooks/useAsync.ts          Loading/error/reload data hook
 lib/
   supabase.ts              Client + `isSupabaseConfigured`
   api.ts                   All database/auth calls
   grade.ts                 Pure grading/date helpers (unit-tested)
+  preferences.ts           Device-local settings (notification toggles)
   types.ts                 Domain and joined view-model types
 supabase/
   migrations/0001_init.sql Schema, triggers, RPCs and RLS policies
@@ -170,6 +178,33 @@ The service role key must stay server-side.
 
 Without a configured `.env` the app still boots; the login screen shows a setup
 notice instead of failing with network errors.
+
+---
+
+## Google sign-in
+
+The “Continue with Google” button uses Supabase OAuth. It stays disabled until
+`EXPO_PUBLIC_SUPABASE_*` are configured, and it needs four one-time settings:
+
+1. **Google Cloud Console → APIs & Services → Credentials → Create OAuth client
+   ID → Web application.** Add this authorised redirect URI exactly:
+   `https://<project-ref>.supabase.co/auth/v1/callback`.
+2. **Supabase → Authentication → Providers → Google:** enable the provider and
+   paste the Google client ID and client secret.
+3. **Supabase → Authentication → URL Configuration → Redirect URLs:** add every
+   place the app can land after the provider redirects back:
+   - `http://localhost:8081/auth/callback` (Expo web dev server)
+   - `https://<your-vercel-domain>/auth/callback` (production web)
+   - `slms-app://auth/callback` (installed Android/iOS app)
+4. Keep **Confirm email** as configured for the applicant flow. A first-time
+   Google sign-in creates a `pending` student profile through the auth trigger,
+   which an administrator must approve. Google accounts that match an existing
+   confirmed institutional email sign in to that profile.
+
+On the web, Supabase redirects the browser to `/auth/callback`; on native, the
+app opens the Google auth sheet with `expo-web-browser` and exchanges the
+returned tokens for a session. Both paths end in the same callback screen, which
+forwards the user to their portal or explains that no active profile is linked.
 
 ---
 
@@ -304,13 +339,13 @@ Key security decisions:
 ## Testing
 
 ```bash
-npm test               # Jest suite (24 tests)
+npm test               # Jest suite (29 tests)
 npm run test:coverage  # With coverage
 npm run typecheck      # tsc --noEmit
 npm run smoke          # Live RLS/query checks against a configured project
 ```
 
-Automated result: **3 suites, 24 tests passing**; `tsc --noEmit` exits 0.
+Automated result: **4 suites, 29 tests passing**; `tsc --noEmit` exits 0.
 
 - `__tests__/grade.test.ts` — grade scale, GWA weighting, incomplete grades,
   date/overdue helpers.
@@ -440,6 +475,7 @@ existing tag replaces the asset (`--clobber`) rather than failing.
 | Pending after registration | Expected. Sign in as admin → Users → Approve. |
 | “new row violates row-level security policy” on application submit | Enable a session by disabling “Confirm email” in Supabase Auth (see setup step 3). |
 | Password reset link does not sign you in | The app listens for `slms-app://auth/forgot-password#access_token=…`; make sure the redirect URL is allowed in **Authentication → URL Configuration**. |
+| “Continue with Google” returns to a blank page or `redirect_uri_mismatch` | Add `/auth/callback` on the web domain and `slms-app://auth/callback` to **Authentication → URL Configuration**, and the Supabase callback to the Google client. See [Google sign-in](#google-sign-in). |
 | `npm install` peer conflicts | Keep `jest-expo` pinned to the Expo SDK major (`~56`). |
 | Blank data screens | Run `npm run seed` and confirm the service role key is set. |
 | `gradlew assembleRelease` fails with `JvmVendorSpec ... IBM_SEMERU` | The native build wants a Java 17 toolchain. Point `JAVA_HOME` at a JDK 17, or let the GitHub Actions workflow build it. |

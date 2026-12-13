@@ -33,7 +33,9 @@ export function TopHeader() {
       <View className="flex-row items-center gap-3">
         {/* Notifications */}
         <Pressable
+          onPress={() => router.push('/notifications' as any)}
           accessibilityLabel="Notifications"
+          accessibilityRole="button"
           className="relative h-9 w-9 items-center justify-center rounded-full hover:bg-slate-100 active:opacity-70 dark:hover:bg-slate-800">
           <Ionicons name="notifications-outline" size={20} color="#64748b" />
           <View className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-blue-700" />

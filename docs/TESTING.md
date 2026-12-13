@@ -2,7 +2,7 @@
 
 Project: ISCP Student Learning Management System (SLMS)
 Stack: Expo SDK 56 / React Native 0.85 / TypeScript / Supabase
-Last updated: 2026-12-02
+Last updated: 2026-12-13
 
 ---
 
@@ -30,16 +30,16 @@ npm test
 npm run typecheck
 ```
 
-Result on 2026-12-02:
+Result on 2026-12-13 (re-run after the notification/Google/legal batch):
 
 ```
 PASS __tests__/auth-context.test.ts
 PASS __tests__/query-state.test.tsx
 PASS __tests__/grade.test.ts
 
-Test Suites: 3 passed, 3 total
-Tests:       24 passed, 24 total
-Time:        3.335 s
+Test Suites: 4 passed, 4 total
+Tests:       29 passed, 29 total
+Time:        3.083 s
 ```
 
 ```
@@ -67,6 +67,12 @@ EXIT=0
 - Empty state renders title and description.
 - Error state renders the message and invokes `onRetry`.
 - Loading state renders its label.
+
+**`__tests__/preferences.test.ts`**
+- Defaults are returned when nothing is stored.
+- A saved toggle set round-trips, so reloads and tab switches keep it.
+- Preferences are scoped per account on a shared device.
+- Partial, invalid or corrupt stored JSON falls back safely.
 
 ---
 
@@ -199,6 +205,54 @@ EXIT=0
   approach for assessments with duplicate titles.
 - **Verification:** Student course detail and the live smoke checks pass.
 
+### 3.14 Notification bell did nothing
+
+- **Symptom:** The bell in the student, instructor and admin headers had no
+  press handler and no visible indicator of what it was for.
+- **Cause:** The icon was decorative markup left from the initial layout.
+- **Fix:** Added `app/notifications.tsx` backed by `getNotificationFeed()`, which
+  merges published announcements with role activity (deadlines and posted
+  grades for students, submissions waiting to be graded for instructors,
+  pending approvals for admins). Every header bell now pushes that screen.
+- **Verification:** `tsc` clean; screen renders loading, error/retry, empty and
+  populated states.
+
+### 3.15 Notification toggles reset after a tab switch or reload
+
+- **Symptom:** Turning a notification switch off and navigating away restored
+  the default “on” value.
+- **Cause:** `Settings.tsx` kept the four switches in `useState` with hard-coded
+  defaults; nothing was ever read back.
+- **Fix:** `lib/preferences.ts` persists the four values per account in
+  AsyncStorage (`@slms_notifications:<userId>`); Settings loads them on mount and
+  writes on every change, so toggles survive tab switches, reloads and restarts.
+- **Verification:** Toggle off → switch tab → return, value stays off; reload the
+  web build, value stays off.
+
+### 3.16 Instructor section page crashed on `final_grade`
+
+- **Symptom:** Opening a section as an instructor threw `Cannot read properties
+  of undefined (reading 'final_grade')`.
+- **Cause:** `getInstructorSectionDetail` selected `*, student:profiles!…`, which
+  returns flat enrollment rows with a nested `student`. The code cast those rows
+  to `{ enrollment, student }` and rendered `row.enrollment.final_grade`, so
+  `enrollment` was always `undefined`.
+- **Fix:** Map each flat enrollment into `{ enrollment, student }` explicitly and
+  default `final_grade`/`progress` to safe values.
+- **Verification:** Roster, average grade, passing/incomplete counts and grade
+  labels render for seeded sections.
+
+### 3.17 Google sign-in was a dead button
+
+- **Symptom:** “Continue with Google” did nothing on login.
+- **Fix:** `signInWithGoogle()` starts Supabase OAuth, using a browser redirect on
+  web and `expo-web-browser` with a token exchange on native. `AuthContext`
+  exposes `loginWithGoogle()`, the login screen routes to the role home, and
+  `app/auth/callback.tsx` explains the pending/suspended case instead of showing
+  a blank page. Setup steps and redirect URLs are documented in the README.
+- **Verification:** `tsc` clean; web flow requires the Supabase Google provider
+  and redirect allow-list from the README to complete end-to-end.
+
 ---
 
 ## 4. Live database validation
@@ -265,6 +319,10 @@ completed. Record the result in the “Actual” column during the demo.
 | 13 | Student cannot grade | Using the student session, attempt to update a submission score | Postgres trigger rejects the update | DB ✔ |
 | 14 | RLS isolation | Student cannot select another student's submission | Query returns no rows | DB ✔ |
 | 15 | Sign out | Profile/Settings → Sign out | Session cleared, login screen shown | |
+| 16 | Notification centre | Click the bell in any portal header | Screen lists announcements plus role activity; refresh and empty states work | |
+| 17 | Notification prefs | Settings → toggle a switch off → open another tab and return | Switch stays off after tab switch and full reload | |
+| 18 | Legal pages | Login footer or Settings → Terms of Service / Privacy Policy | Document renders; back button returns to the previous screen | |
+| 19 | Google sign-in | Login → Continue with Google | OAuth consent, then the correct portal (or the pending-approval message) | |
 
 ---
 

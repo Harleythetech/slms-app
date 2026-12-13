@@ -76,6 +76,8 @@ export default function RootLayout() {
           <Stack.Screen name="student" />
           <Stack.Screen name="instructor" />
           <Stack.Screen name="admin" />
+          <Stack.Screen name="notifications" />
+          <Stack.Screen name="legal" />
         </Stack>
       </AuthProvider>
     </ThemeProvider>

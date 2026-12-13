@@ -1,7 +1,9 @@
 import type { PostgrestError } from '@supabase/supabase-js';
+import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 
 import { supabase } from './supabase';
+import { describeDueDate } from './grade';
 import type {
   Announcement,
   Assessment,
@@ -105,6 +107,61 @@ export async function signInWithPassword(
 export async function signOut(): Promise<void> {
   const { error } = await supabase.auth.signOut();
   if (error) throw new Error(error.message);
+}
+
+/** Where Supabase should send the browser after a Google sign-in. */
+function oauthRedirectUrl(): string {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    return `${window.location.origin}/auth/callback`;
+  }
+  return 'slms-app://auth/callback';
+}
+
+/**
+ * Start the Google OAuth flow.
+ *
+ * On the web the browser is redirected to Google and then back to
+ * `/auth/callback`; supabase-js picks the session out of the URL. On native the
+ * auth sheet is opened in-app and the returned deep link tokens are exchanged
+ * for a session here, so the caller can continue without a page reload.
+ */
+export async function signInWithGoogle(): Promise<void> {
+  const redirectTo = oauthRedirectUrl();
+
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: {
+      redirectTo,
+      // Native needs the URL first so it can be opened in an auth session.
+      skipBrowserRedirect: Platform.OS !== 'web',
+    },
+  });
+
+  if (error) throw new Error(error.message);
+  if (Platform.OS === 'web') return; // The browser is navigating to Google.
+
+  if (!data.url) throw new Error('Google sign-in could not be started');
+
+  const result = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+  if (result.type !== 'success') throw new Error('Google sign-in was cancelled');
+
+  const raw = result.url.includes('#')
+    ? result.url.split('#')[1]
+    : result.url.split('?')[1] ?? '';
+  const params = new URLSearchParams(raw);
+  const accessToken = params.get('access_token');
+  const refreshToken = params.get('refresh_token');
+
+  if (!accessToken || !refreshToken) {
+    const message = params.get('error_description') ?? params.get('error');
+    throw new Error(message ?? 'Google did not return a session');
+  }
+
+  const { error: sessionError } = await supabase.auth.setSession({
+    access_token: accessToken,
+    refresh_token: refreshToken,
+  });
+  if (sessionError) throw new Error(sessionError.message);
 }
 
 /**
@@ -275,6 +332,138 @@ export async function getPublishedAnnouncements(limit = 5): Promise<Announcement
     .order('published_at', { ascending: false })
     .limit(limit);
   return rows<Announcement>(result.data, result.error);
+}
+
+// ─── Notification centre ─────────────────────────────────────────────────────
+
+export type NotificationKind =
+  | 'announcement'
+  | 'deadline'
+  | 'grade'
+  | 'submission'
+  | 'approval';
+
+export interface NotificationItem {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  /** ISO timestamp used for ordering and the relative label. */
+  date: string | null;
+}
+
+function newestFirst(a: NotificationItem, b: NotificationItem): number {
+  const left = a.date ? Date.parse(a.date) : 0;
+  const right = b.date ? Date.parse(b.date) : 0;
+  return right - left;
+}
+
+/**
+ * Build the signed-in user's notification feed from data they can already read:
+ * announcements plus role-specific activity (deadlines, grades, submissions,
+ * pending approvals). There is no per-item read state yet, so the bell shows a
+ * generic indicator.
+ */
+export async function getNotificationFeed(
+  userId: string,
+  role: Role
+): Promise<NotificationItem[]> {
+  const announcements = await getPublishedAnnouncements(10);
+  const items: NotificationItem[] = announcements.map((announcement) => ({
+    id: `announcement-${announcement.id}`,
+    kind: 'announcement',
+    title: announcement.title,
+    body: announcement.body,
+    date: announcement.published_at ?? announcement.created_at,
+  }));
+
+  if (role === 'student') {
+    const dashboard = await getStudentDashboard(userId);
+
+    // Deadlines are time-sensitive, so they stay in due-date order at the top.
+    const deadlines: NotificationItem[] = [];
+    for (const assessment of dashboard.upcoming) {
+      if (assessment.submission) continue;
+      const code = assessment.sections?.courses.code ?? '';
+      deadlines.push({
+        id: `deadline-${assessment.id}`,
+        kind: 'deadline',
+        title: assessment.title,
+        body: `${code ? `${code} · ` : ''}Due ${describeDueDate(assessment.due_date)}`,
+        date: assessment.due_date,
+      });
+    }
+
+    for (const submission of dashboard.recentGrades) {
+      items.push({
+        id: `grade-${submission.id}`,
+        kind: 'grade',
+        title: submission.assessments?.title ?? 'Grade posted',
+        body: `Your work was graded${
+          submission.score === null ? '' : ` · ${submission.score} pts`
+        }`,
+        date: submission.graded_at ?? submission.submitted_at,
+      });
+    }
+
+    return [...deadlines, ...items.sort(newestFirst)];
+  } else if (role === 'instructor') {
+    const dashboard = await getInstructorDashboard(userId);
+
+    for (const submission of dashboard.recentSubmissions) {
+      const studentName = submission.profiles?.full_name ?? 'A student';
+      const assessmentTitle = submission.assessments?.title ?? 'an assessment';
+      const sectionCode = submission.assessments?.sections?.code;
+      items.push({
+        id: `submission-${submission.id}`,
+        kind: 'submission',
+        title: `${studentName} submitted ${assessmentTitle}`,
+        body: `${sectionCode ? `${sectionCode} · ` : ''}${
+          submission.status === 'graded' ? 'Already graded' : 'Waiting to be graded'
+        }`,
+        date: submission.submitted_at,
+      });
+    }
+
+    if (dashboard.pendingCount > 0) {
+      items.push({
+        id: 'pending-submissions',
+        kind: 'submission',
+        title: `${dashboard.pendingCount} submission${
+          dashboard.pendingCount === 1 ? '' : 's'
+        } need grading`,
+        body: 'Open Grading to review the queue.',
+        date: null,
+      });
+    }
+  } else {
+    const dashboard = await getAdminDashboard();
+    const pending = dashboard.recentProfiles.filter((profile) => profile.status === 'pending');
+
+    for (const profile of pending) {
+      items.push({
+        id: `approval-${profile.id}`,
+        kind: 'approval',
+        title: `${profile.full_name} is awaiting approval`,
+        body: profile.email,
+        date: profile.created_at,
+      });
+    }
+
+    if (dashboard.counts.pending > pending.length) {
+      items.push({
+        id: 'pending-users',
+        kind: 'approval',
+        title: `${dashboard.counts.pending} account${
+          dashboard.counts.pending === 1 ? '' : 's'
+        } awaiting approval`,
+        body: 'Open User Management to review them.',
+        date: null,
+      });
+    }
+  }
+
+  return items.sort(newestFirst);
 }
 
 // ─── Student ─────────────────────────────────────────────────────────────────
@@ -590,12 +779,26 @@ export async function getInstructorSectionDetail(
     submissions.error
   );
 
+  // `enrollments` is selected as `*, student:profiles!… (…)`, so each row is a
+  // flat enrollment with a nested `student`. Group it into the roster shape the
+  // section page expects — reading `row.enrollment` directly would be
+  // undefined and crash on `final_grade`.
+  type RosterRow = Enrollment & {
+    student: Pick<Profile, 'id' | 'full_name' | 'student_no' | 'initials' | 'section'> | null;
+  };
+  const enrollmentRows = rows<RosterRow>(enrollments.data, enrollments.error);
+
   return {
     section,
-    roster: rows<{
-      enrollment: Pick<EnrollmentWithSection, 'id' | 'student_id' | 'final_grade' | 'progress'>;
-      student: Pick<Profile, 'id' | 'full_name' | 'student_no' | 'initials' | 'section'> | null;
-    }>(enrollments.data, enrollments.error),
+    roster: enrollmentRows.map((row) => ({
+      enrollment: {
+        id: row.id,
+        student_id: row.student_id,
+        final_grade: row.final_grade ?? null,
+        progress: row.progress ?? 0,
+      },
+      student: row.student ?? null,
+    })),
     assessments: assessmentRows.map((assessment) => ({
       ...assessment,
       submissionCount: submissionRows.filter((row) => row.assessment_id === assessment.id).length,

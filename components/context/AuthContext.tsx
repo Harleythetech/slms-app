@@ -11,6 +11,7 @@ import * as Linking from 'expo-linking';
 
 import {
   fetchProfile,
+  signInWithGoogle as signInWithGoogleApi,
   signInWithPassword,
   signOut as signOutApi,
 } from '@/lib/api';
@@ -55,6 +56,8 @@ interface AuthContextValue {
   /** False until EXPO_PUBLIC_SUPABASE_* are configured. */
   configured: boolean;
   login: (email: string, password: string) => Promise<SessionUser>;
+  /** Starts the Google OAuth flow and resolves once a profile is available. */
+  loginWithGoogle: () => Promise<SessionUser>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -64,6 +67,9 @@ const AuthContext = createContext<AuthContextValue>({
   loaded: false,
   configured: false,
   login: async () => {
+    throw new Error('AuthProvider is not mounted');
+  },
+  loginWithGoogle: async () => {
     throw new Error('AuthProvider is not mounted');
   },
   logout: async () => {},
@@ -186,6 +192,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return toSessionUser(profile);
   }, [applyUser]);
 
+  const loginWithGoogle = useCallback(async () => {
+    await signInWithGoogleApi();
+
+    // On the web the browser has already navigated to Google and this promise
+    // never resumes; the callback screen completes the sign-in after the
+    // redirect. On native the session was set by signInWithGoogleApi, so we can
+    // resolve the profile here and route immediately.
+    const { data } = await supabase.auth.getUser();
+    if (!data.user) throw new Error('Google sign-in did not return a session');
+
+    let profile: Profile;
+    try {
+      profile = await fetchProfile(data.user.id);
+    } catch {
+      await supabase.auth.signOut();
+      throw new Error('Your profile is missing. Contact the administrator.');
+    }
+
+    if (profile.status !== 'active') {
+      await supabase.auth.signOut();
+      throw new Error(
+        profile.status === 'suspended'
+          ? 'This account has been suspended. Contact the administrator.'
+          : 'Your application is still awaiting administrator approval.'
+      );
+    }
+
+    applyUser(profile);
+    return toSessionUser(profile);
+  }, [applyUser]);
+
   const logout = useCallback(async () => {
     setSession(null);
     try {
@@ -201,8 +238,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfile]);
 
   const value = useMemo(
-    () => ({ session, loaded, configured: isSupabaseConfigured, login, logout, refresh }),
-    [session, loaded, login, logout, refresh]
+    () => ({ session, loaded, configured: isSupabaseConfigured, login, loginWithGoogle, logout, refresh }),
+    [session, loaded, login, loginWithGoogle, logout, refresh]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

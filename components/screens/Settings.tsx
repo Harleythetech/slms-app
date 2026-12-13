@@ -1,11 +1,17 @@
 import { ScrollView, View, Pressable, Switch } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text } from '@/components/ui/Text';
 import { Card } from '@/components/ui/card';
 import { useTheme } from '@/components/context/ThemeContext';
 import { useAuth } from '@/components/context/AuthContext';
+import {
+  DEFAULT_NOTIFICATION_PREFS,
+  loadNotificationPrefs,
+  saveNotificationPrefs,
+  type NotificationPrefs,
+} from '@/lib/preferences';
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
@@ -103,11 +109,31 @@ export function Settings({ role = 'student' }: { role?: 'student' | 'instructor'
   const profileHref =
     role === 'student' ? '/student/profile' : role === 'instructor' ? '/instructor' : '/admin';
 
-  // Notifications (local state only — no backend yet)
-  const [pushEnabled, setPushEnabled] = useState(true);
-  const [gradeAlerts, setGradeAlerts] = useState(true);
-  const [deadlineAlerts, setDeadlineAlerts] = useState(true);
-  const [announcements, setAnnouncements] = useState(false);
+  // Notification preferences are persisted per account on this device, so they
+  // survive a tab switch, a reload or an app restart.
+  const userId = session?.id ?? '';
+  const [prefs, setPrefs] = useState<NotificationPrefs>(DEFAULT_NOTIFICATION_PREFS);
+
+  useEffect(() => {
+    let alive = true;
+    if (!userId) return;
+
+    void loadNotificationPrefs(userId).then((saved) => {
+      if (alive) setPrefs(saved);
+    });
+
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+
+  function updatePrefs(patch: Partial<NotificationPrefs>) {
+    setPrefs((current) => {
+      const next = { ...current, ...patch };
+      if (userId) void saveNotificationPrefs(userId, next);
+      return next;
+    });
+  }
 
   const signOutPath = '/auth/login';
 
@@ -237,30 +263,13 @@ export function Settings({ role = 'student' }: { role?: 'student' | 'instructor'
 
           {/* Account */}
           <SectionCard title="Account" icon="shield-checkmark-outline">
-            <SettingsRow
-              icon="mail-outline"
-              label="Email Address"
-              description={profileEmail}
-              onPress={() => {}}
-            />
+            <SettingsRow icon="mail-outline" label="Email Address" description={profileEmail} />
             <SettingsRow
               icon="lock-closed-outline"
               label="Change Password"
               description="Update your login credentials"
               onPress={() => router.push('/auth/forgot-password' as any)}
-            />
-            <SettingsRow
-              icon="finger-print-outline"
-              label="Biometric Login"
-              description="Use Face ID or fingerprint to sign in"
               last
-              right={
-                <Switch
-                  value={false}
-                  trackColor={{ false: '#334155', true: '#1d4ed8' }}
-                  thumbColor="#fff"
-                />
-              }
             />
           </SectionCard>
         </View>
@@ -275,8 +284,8 @@ export function Settings({ role = 'student' }: { role?: 'student' | 'instructor'
               description="Receive alerts on your device"
               right={
                 <Switch
-                  value={pushEnabled}
-                  onValueChange={setPushEnabled}
+                  value={prefs.pushEnabled}
+                  onValueChange={(value) => updatePrefs({ pushEnabled: value })}
                   trackColor={{ false: '#334155', true: '#1d4ed8' }}
                   thumbColor="#fff"
                 />
@@ -300,9 +309,9 @@ export function Settings({ role = 'student' }: { role?: 'student' | 'instructor'
               }
               right={
                 <Switch
-                  value={gradeAlerts}
-                  onValueChange={setGradeAlerts}
-                  disabled={!pushEnabled}
+                  value={prefs.gradeAlerts}
+                  onValueChange={(value) => updatePrefs({ gradeAlerts: value })}
+                  disabled={!prefs.pushEnabled}
                   trackColor={{ false: '#334155', true: '#1d4ed8' }}
                   thumbColor="#fff"
                 />
@@ -314,9 +323,9 @@ export function Settings({ role = 'student' }: { role?: 'student' | 'instructor'
               description="Get reminders before due dates"
               right={
                 <Switch
-                  value={deadlineAlerts}
-                  onValueChange={setDeadlineAlerts}
-                  disabled={!pushEnabled}
+                  value={prefs.deadlineAlerts}
+                  onValueChange={(value) => updatePrefs({ deadlineAlerts: value })}
+                  disabled={!prefs.pushEnabled}
                   trackColor={{ false: '#334155', true: '#1d4ed8' }}
                   thumbColor="#fff"
                 />
@@ -329,9 +338,9 @@ export function Settings({ role = 'student' }: { role?: 'student' | 'instructor'
               last
               right={
                 <Switch
-                  value={announcements}
-                  onValueChange={setAnnouncements}
-                  disabled={!pushEnabled}
+                  value={prefs.announcements}
+                  onValueChange={(value) => updatePrefs({ announcements: value })}
+                  disabled={!prefs.pushEnabled}
                   trackColor={{ false: '#334155', true: '#1d4ed8' }}
                   thumbColor="#fff"
                 />
@@ -351,8 +360,17 @@ export function Settings({ role = 'student' }: { role?: 'student' | 'instructor'
               label="App Version"
               description="V1.0.0 · Experimental Build"
             />
-            <SettingsRow icon="document-text-outline" label="Terms of Service" onPress={() => {}} />
-            <SettingsRow icon="lock-open-outline" label="Privacy Policy" onPress={() => {}} last />
+            <SettingsRow
+              icon="document-text-outline"
+              label="Terms of Service"
+              onPress={() => router.push('/legal/terms' as any)}
+            />
+            <SettingsRow
+              icon="lock-open-outline"
+              label="Privacy Policy"
+              onPress={() => router.push('/legal/privacy' as any)}
+              last
+            />
           </SectionCard>
 
           {/* Danger zone */}
