@@ -58,19 +58,26 @@ export default function AuthCallback() {
     // No app session: find out whether a profile exists but is inactive. The
     // Supabase session itself may still be present for a pending applicant.
     let alive = true;
-    void getCurrentProfile().then((profile) => {
-      if (!alive) return;
-      if (profile?.status === 'pending') setOutcome('pending');
-      else if (profile?.status === 'suspended') setOutcome('suspended');
-      else setOutcome('missing');
-    });
+    void getCurrentProfile()
+      .then((profile) => {
+        if (!alive) return;
+        if (profile?.status === 'pending') setOutcome('pending');
+        else if (profile?.status === 'suspended') setOutcome('suspended');
+        else setOutcome('missing');
+      })
+      .catch(() => {
+        if (alive) setOutcome('missing');
+      });
 
     return () => {
       alive = false;
     };
   }, [loaded, session, router]);
 
-  if (!loaded || (outcome === 'checking' && !session)) {
+  // A signed-in user is redirected by the effect above; show the spinner until
+  // that happens. Rendering the outcome card here would index OUTCOMES with
+  // 'checking' (undefined) and blank the screen.
+  if (!loaded || session || outcome === 'checking') {
     return (
       <SafeAreaView className="flex-1 bg-slate-50 dark:bg-slate-950" edges={['top', 'bottom']}>
         <View className="flex-1 items-center justify-center p-6">
@@ -80,7 +87,7 @@ export default function AuthCallback() {
     );
   }
 
-  const content = OUTCOMES[outcome as Exclude<Outcome, 'checking'>];
+  const content = OUTCOMES[outcome];
 
   return (
     <SafeAreaView className="flex-1 bg-slate-50 dark:bg-slate-950" edges={['top', 'bottom']}>
