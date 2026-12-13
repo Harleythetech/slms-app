@@ -244,14 +244,19 @@ EXIT=0
 
 ### 3.17 Google sign-in was a dead button
 
-- **Symptom:** “Continue with Google” did nothing on login.
+- **Symptom:** “Continue with Google” did nothing on login, and the register
+  screen had no Google option at all.
 - **Fix:** `signInWithGoogle()` starts Supabase OAuth, using a browser redirect on
   web and `expo-web-browser` with a token exchange on native. `AuthContext`
-  exposes `loginWithGoogle()`, the login screen routes to the role home, and
-  `app/auth/callback.tsx` explains the pending/suspended case instead of showing
-  a blank page. Setup steps and redirect URLs are documented in the README.
+  exposes `loginWithGoogle()` and `registerWithGoogle()`; the register chooser
+  has a “Sign up with Google” button that creates a pending account and reports
+  it inline. `app/auth/callback.tsx` distinguishes pending, suspended and
+  missing profiles instead of showing a blank page. Setup steps and redirect
+  URLs are documented in the README.
 - **Verification:** `tsc` clean; web flow requires the Supabase Google provider
-  and redirect allow-list from the README to complete end-to-end.
+  and redirect allow-list from the README to complete end-to-end. A pending
+  Google sign-up shows “account created, awaiting approval”, and the same
+  account signs in after an admin approves it.
 
 ---
 
@@ -323,6 +328,7 @@ completed. Record the result in the “Actual” column during the demo.
 | 17 | Notification prefs | Settings → toggle a switch off → open another tab and return | Switch stays off after tab switch and full reload | |
 | 18 | Legal pages | Login footer or Settings → Terms of Service / Privacy Policy | Document renders; back button returns to the previous screen | |
 | 19 | Google sign-in | Login → Continue with Google | OAuth consent, then the correct portal (or the pending-approval message) | |
+| 20 | Google sign-up | Register → Sign up with Google with a new Google account | “Account created, awaiting approval”; after admin approval, Google sign-in reaches the student portal | |
 
 ---
 

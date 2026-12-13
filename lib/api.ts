@@ -70,6 +70,21 @@ export async function fetchProfile(userId: string): Promise<Profile> {
   return unwrap(result.data as Profile | null, result.error);
 }
 
+/**
+ * Load the profile behind the current Supabase session without applying the
+ * app's active-status rule. Used by the OAuth callback to explain *why* a user
+ * was not admitted (pending vs suspended vs missing).
+ */
+export async function getCurrentProfile(): Promise<Profile | null> {
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return null;
+  try {
+    return await fetchProfile(data.user.id);
+  } catch {
+    return null;
+  }
+}
+
 export async function signInWithPassword(
   email: string,
   password: string

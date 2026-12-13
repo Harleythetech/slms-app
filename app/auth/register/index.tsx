@@ -1,13 +1,50 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Link, useRouter } from 'expo-router';
-import { Image, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  ScrollView,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Text } from '@/components/ui/Text';
+import { GoogleLogo } from '@/components/ui/GoogleLogo';
+import { useAuth } from '@/components/context/AuthContext';
 
 export default function Register() {
   const router = useRouter();
+  const { registerWithGoogle, configured } = useAuth();
   const { width } = useWindowDimensions();
   const isDesktop = width >= 1024;
+
+  const [googleState, setGoogleState] = useState<'idle' | 'loading' | 'pending' | 'suspended'>(
+    'idle'
+  );
+  const [error, setError] = useState('');
+
+  async function handleGoogleSignUp() {
+    setError('');
+    setGoogleState('loading');
+
+    try {
+      const result = await registerWithGoogle();
+
+      if (result.status === 'active' && result.user) {
+        router.replace(result.user.homePath as any);
+        return;
+      }
+
+      setGoogleState(result.status === 'suspended' ? 'suspended' : 'pending');
+    } catch (cause) {
+      setGoogleState('idle');
+      setError(
+        cause instanceof Error ? cause.message : 'Google sign-up failed. Please try again.'
+      );
+    }
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-white dark:bg-slate-950" edges={['top', 'bottom']}>
@@ -128,6 +165,73 @@ export default function Register() {
                 </View>
                 <Ionicons name="chevron-forward" size={20} color="#94a3b8" />
               </Pressable>
+            </View>
+
+            {/* Divider */}
+            <View className="w-full flex-row items-center gap-3">
+              <View className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              <Text className="text-xs uppercase text-slate-400">or</Text>
+              <View className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+            </View>
+
+            {/* Google sign-up */}
+            <View className="gap-3">
+              <Pressable
+                onPress={handleGoogleSignUp}
+                disabled={googleState === 'loading' || !configured}
+                accessibilityRole="button"
+                accessibilityLabel="Sign up with Google"
+                className={`w-full flex-row items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-4 active:scale-[0.99] dark:border-slate-800 dark:bg-slate-900 ${
+                  googleState === 'loading' || !configured
+                    ? 'opacity-60'
+                    : 'hover:bg-slate-50 active:bg-slate-100 dark:hover:bg-slate-800/80 dark:active:bg-slate-800'
+                }`}>
+                {googleState === 'loading' ? (
+                  <ActivityIndicator size="small" color="#64748b" />
+                ) : (
+                  <GoogleLogo size={20} />
+                )}
+                <Text className="text-base font-semibold text-slate-800 dark:text-slate-100">
+                  {googleState === 'loading' ? 'Opening Google…' : 'Sign up with Google'}
+                </Text>
+              </Pressable>
+
+              <Text className="text-center text-xs leading-relaxed text-slate-400 dark:text-slate-500">
+                Google sign-up uses your verified Google name and email. An administrator approves
+                the account before first sign-in.
+              </Text>
+
+              {googleState === 'pending' ? (
+                <View className="flex-row items-start gap-2 rounded-xl bg-amber-50 px-4 py-3 dark:bg-amber-900/20">
+                  <Ionicons name="time-outline" size={16} color="#d97706" style={{ marginTop: 2 }} />
+                  <View className="flex-1 gap-0.5">
+                    <Text className="text-sm font-semibold text-amber-700 dark:text-amber-400">
+                      Account created
+                    </Text>
+                    <Text className="text-xs text-amber-700 dark:text-amber-400">
+                      Your application is pending administrator approval. You can sign in once it
+                      has been approved.
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+
+              {googleState === 'suspended' ? (
+                <View className="flex-row items-start gap-2 rounded-xl bg-red-50 px-4 py-3 dark:bg-red-900/20">
+                  <Ionicons name="alert-circle-outline" size={16} color="#ef4444" style={{ marginTop: 2 }} />
+                  <Text className="flex-1 text-xs text-red-600 dark:text-red-400">
+                    This Google account is linked to a suspended account. Contact the
+                    administrator.
+                  </Text>
+                </View>
+              ) : null}
+
+              {error ? (
+                <View className="flex-row items-center gap-2 rounded-xl bg-red-50 px-4 py-3 dark:bg-red-900/20">
+                  <Ionicons name="alert-circle-outline" size={16} color="#ef4444" />
+                  <Text className="flex-1 text-sm text-red-600 dark:text-red-400">{error}</Text>
+                </View>
+              ) : null}
             </View>
 
             {/* Sign in link */}

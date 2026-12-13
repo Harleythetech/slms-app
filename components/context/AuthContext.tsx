@@ -16,7 +16,7 @@ import {
   signOut as signOutApi,
 } from '@/lib/api';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
-import type { Profile, Role, SessionUser } from '@/lib/types';
+import type { Profile, Role, SessionUser, UserStatus } from '@/lib/types';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -58,8 +58,19 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<SessionUser>;
   /** Starts the Google OAuth flow and resolves once a profile is available. */
   loginWithGoogle: () => Promise<SessionUser>;
+  /**
+   * Google sign-up. Reuses the OAuth flow but reports a pending account instead
+   * of throwing, so the registration screen can show an approval message.
+   */
+  registerWithGoogle: () => Promise<GoogleSignUpResult>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
+}
+
+export interface GoogleSignUpResult {
+  status: UserStatus;
+  /** Present only when the Google account already belongs to an active user. */
+  user: SessionUser | null;
 }
 
 const AuthContext = createContext<AuthContextValue>({
@@ -70,6 +81,9 @@ const AuthContext = createContext<AuthContextValue>({
     throw new Error('AuthProvider is not mounted');
   },
   loginWithGoogle: async () => {
+    throw new Error('AuthProvider is not mounted');
+  },
+  registerWithGoogle: async () => {
     throw new Error('AuthProvider is not mounted');
   },
   logout: async () => {},
@@ -192,23 +206,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return toSessionUser(profile);
   }, [applyUser]);
 
-  const loginWithGoogle = useCallback(async () => {
+  /**
+   * Completes a Google OAuth flow and loads the linked profile without applying
+   * the active-status rule, so callers can distinguish pending from suspended.
+   *
+   * On the web the browser has already navigated to Google and this promise
+   * never resumes; the callback screen completes the sign-in after the
+   * redirect. On native the session was set by signInWithGoogleApi, so we can
+   * resolve the profile here and route immediately.
+   */
+  const resolveGoogleProfile = useCallback(async (): Promise<Profile> => {
     await signInWithGoogleApi();
 
-    // On the web the browser has already navigated to Google and this promise
-    // never resumes; the callback screen completes the sign-in after the
-    // redirect. On native the session was set by signInWithGoogleApi, so we can
-    // resolve the profile here and route immediately.
     const { data } = await supabase.auth.getUser();
     if (!data.user) throw new Error('Google sign-in did not return a session');
 
-    let profile: Profile;
     try {
-      profile = await fetchProfile(data.user.id);
+      return await fetchProfile(data.user.id);
     } catch {
       await supabase.auth.signOut();
       throw new Error('Your profile is missing. Contact the administrator.');
     }
+  }, []);
+
+  const loginWithGoogle = useCallback(async () => {
+    const profile = await resolveGoogleProfile();
 
     if (profile.status !== 'active') {
       await supabase.auth.signOut();
@@ -221,7 +243,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     applyUser(profile);
     return toSessionUser(profile);
-  }, [applyUser]);
+  }, [applyUser, resolveGoogleProfile]);
+
+  const registerWithGoogle = useCallback(async (): Promise<GoogleSignUpResult> => {
+    const profile = await resolveGoogleProfile();
+
+    if (profile.status === 'active') {
+      // The Google account already belongs to an approved user: sign them in.
+      applyUser(profile);
+      return { status: 'active', user: toSessionUser(profile) };
+    }
+
+    if (profile.status === 'suspended') {
+      await supabase.auth.signOut();
+      return { status: 'suspended', user: null };
+    }
+
+    // Pending accounts keep their Supabase session so that, once an admin
+    // approves them, a reload signs them straight in.
+    return { status: 'pending', user: null };
+  }, [applyUser, resolveGoogleProfile]);
 
   const logout = useCallback(async () => {
     setSession(null);
@@ -238,8 +279,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadProfile]);
 
   const value = useMemo(
-    () => ({ session, loaded, configured: isSupabaseConfigured, login, loginWithGoogle, logout, refresh }),
-    [session, loaded, login, loginWithGoogle, logout, refresh]
+    () => ({
+      session,
+      loaded,
+      configured: isSupabaseConfigured,
+      login,
+      loginWithGoogle,
+      registerWithGoogle,
+      logout,
+      refresh,
+    }),
+    [session, loaded, login, loginWithGoogle, registerWithGoogle, logout, refresh]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

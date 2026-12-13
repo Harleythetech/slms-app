@@ -201,10 +201,18 @@ The “Continue with Google” button uses Supabase OAuth. It stays disabled unt
    which an administrator must approve. Google accounts that match an existing
    confirmed institutional email sign in to that profile.
 
+The register screen (`/auth/register`) offers the same flow as **Sign up with
+Google**, using the Google name and email for the new profile. On native it
+reports “account created, awaiting approval” inline; on the web the browser
+returns to `/auth/callback`, which shows the same pending message. Once an
+administrator approves the account (Users → Pending → Approve), the user signs
+in with Google and lands in the student portal.
+
 On the web, Supabase redirects the browser to `/auth/callback`; on native, the
 app opens the Google auth sheet with `expo-web-browser` and exchanges the
 returned tokens for a session. Both paths end in the same callback screen, which
-forwards the user to their portal or explains that no active profile is linked.
+forwards the user to their portal or explains whether the account is pending,
+suspended or missing.
 
 ---
 
