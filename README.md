@@ -435,13 +435,22 @@ or the Android SDK — and no Expo account.
    `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY`. Without them
    the APK still builds, but it opens to the "Supabase is not configured" notice.
 2. **Run it:** push to `main`, or open **Actions → Android APK → Run workflow**.
-3. **Download:** open the finished run and take `slms-apk-<sha>` from
-   **Artifacts** — a zip containing `slms-app.apk`.
+3. **Download:** the newest APK is published automatically to **Releases →
+   Continuous Android build (main)** — no sign-in needed — and also as the
+   `slms-apk-<sha>` **artifact** of that run (kept 30 days).
 4. **Install:** copy the APK to the phone and open it (allow "install unknown
    apps"), or run `adb install -r slms-app.apk`.
 
+Every push to `main` (that touches app code) refreshes the rolling
+`apk-main` prerelease and its single asset, so the direct link always serves the
+latest build:
+
+```
+https://github.com/Harleythetech/slms-app/releases/download/apk-main/slms-app.apk
+```
+
 The job runs `npm ci` → `npx expo prebuild --platform android` →
-`./gradlew assembleRelease` → upload artifact (kept 30 days), with the Gradle
+`./gradlew assembleRelease` → publish release + upload artifact, with the Gradle
 cache reused between runs.
 
 The APK is signed with the **debug keystore** that `expo prebuild` generates, so
@@ -460,8 +469,14 @@ which is why this workflow exists.
 
 ### Releases
 
-Pushing a `v*` tag builds the APK and attaches it to a GitHub Release, giving a
-permanent download URL instead of a 30-day artifact:
+Two kinds of release come out of the same workflow:
+
+- **Rolling build (automatic).** Every push to `main` refreshes the
+  `apk-main` prerelease, replacing its single `slms-app.apk` asset. That gives a
+  stable download URL that is always the newest build (see above) and needs no
+  GitHub sign-in, which is what testers should use.
+- **Versioned build.** Pushing a `v*` tag creates a permanent release with a
+  versioned asset:
 
 ```bash
 git tag v1.0.0
@@ -470,7 +485,9 @@ git push origin v1.0.0
 
 The asset is `slms-app-v1.0.0.apk`. Keep `version` in `app.json` in step with the
 tag so the APK's `versionName` matches the release. Re-running the workflow for an
-existing tag replaces the asset (`--clobber`) rather than failing.
+existing tag replaces the asset (`--clobber`) rather than failing, and the tag
+release stays marked **Latest** — the rolling build is a prerelease, so it never
+hijacks that badge.
 
 ---
 
