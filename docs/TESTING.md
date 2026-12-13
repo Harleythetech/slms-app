@@ -33,13 +33,15 @@ npm run typecheck
 Result on 2026-12-13 (re-run after the notification/Google/legal batch):
 
 ```
+PASS __tests__/auth-callback.test.tsx
 PASS __tests__/auth-context.test.ts
+PASS __tests__/preferences.test.ts
 PASS __tests__/query-state.test.tsx
 PASS __tests__/grade.test.ts
 
-Test Suites: 4 passed, 4 total
-Tests:       29 passed, 29 total
-Time:        3.083 s
+Test Suites: 5 passed, 5 total
+Tests:       32 passed, 32 total
+Time:        3.585 s
 ```
 
 ```
@@ -73,6 +75,13 @@ EXIT=0
 - A saved toggle set round-trips, so reloads and tab switches keep it.
 - Preferences are scoped per account on a shared device.
 - Partial, invalid or corrupt stored JSON falls back safely.
+
+**`__tests__/auth-callback.test.tsx`**
+- An active session shows the loading state and redirects to the role home.
+- A pending profile renders the “Registration received” message.
+- A missing profile renders the fallback message.
+- Regression: the success path no longer indexes the outcome table while the
+  status is still `checking` (which blanked the screen).
 
 ---
 
@@ -257,6 +266,24 @@ EXIT=0
   and redirect allow-list from the README to complete end-to-end. A pending
   Google sign-up shows “account created, awaiting approval”, and the same
   account signs in after an admin approves it.
+
+### 3.18 White screen at `/auth/callback` after a successful Google sign-in
+
+- **Symptom:** Google sign-in completed and the browser landed on
+  `https://slms-app-wine.vercel.app/auth/callback`, which stayed blank.
+- **Cause:** Once `loaded` was true and a session existed, the render guard
+  `!loaded || (outcome === 'checking' && !session)` passed, so the screen looked
+  up `OUTCOMES['checking']` — an entry that does not exist. `content` was
+  `undefined`, the component threw, and React unmounted the tree before the
+  redirect effect could navigate. The profile lookup also had no `catch`, so a
+  rejected `getCurrentProfile()` left the spinner up forever.
+- **Fix:** Keep the loading state until a session or an explicit outcome exists
+  (`!loaded || session || outcome === 'checking'`), index `OUTCOMES` directly so
+  the type checker catches missing states, and fall back to the
+  “could not finish signing in” card when the profile lookup rejects.
+- **Verification:** New `__tests__/auth-callback.test.tsx` renders the success
+  path, the pending path and the missing-profile path. `tsc` clean, 32 tests
+  passing, web export builds.
 
 ---
 

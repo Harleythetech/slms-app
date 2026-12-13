@@ -22,7 +22,7 @@ device), `.env` configured, and `npm run seed` completed beforehand.
    npm test
    ```
 
-   Expected: `tsc` exits 0 and **29 tests pass**.
+   Expected: `tsc` exits 0 and **32 tests pass**.
 
 Talking point: the schema is the source of truth; `lib/types.ts` mirrors it and
 `lib/api.ts` is the only place screens touch the database.

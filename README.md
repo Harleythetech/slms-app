@@ -347,13 +347,13 @@ Key security decisions:
 ## Testing
 
 ```bash
-npm test               # Jest suite (29 tests)
+npm test               # Jest suite (32 tests)
 npm run test:coverage  # With coverage
 npm run typecheck      # tsc --noEmit
 npm run smoke          # Live RLS/query checks against a configured project
 ```
 
-Automated result: **4 suites, 29 tests passing**; `tsc --noEmit` exits 0.
+Automated result: **5 suites, 32 tests passing**; `tsc --noEmit` exits 0.
 
 - `__tests__/grade.test.ts` — grade scale, GWA weighting, incomplete grades,
   date/overdue helpers.
